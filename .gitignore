@@ -1,0 +1,4 @@
+/tlock
+/tlock.dSYM/
+*.o
+__pycache__/

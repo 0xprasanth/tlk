@@ -14,7 +14,8 @@ import tempfile
 import termios
 import unittest
 
-BINARY = Path(__file__).resolve().parents[1] / "tlock"
+DEFAULT_BINARY = Path(__file__).resolve().parents[1] / "tlock"
+BINARY = Path(os.environ.get("TLOCK_TEST_BINARY", DEFAULT_BINARY)).resolve()
 SECRET = "a test passphrase with spaces 🔐".encode()
 
 
@@ -29,18 +30,20 @@ class CliTest(unittest.TestCase):
         self.source.write_bytes(self.plaintext)
         self.source.chmod(0o644)
 
-    def cli(self, *args, answers=(), success=True, editor=None, write_limit=None):
+    def cli(self, *args, answers=(), success=True, env=None, write_limit=None, diagnostic=None):
+        child_env = os.environ.copy()
+        child_env.pop("EDITOR", None)
+        child_env.pop("VISUAL", None)
+        child_env.update(env or {})
         with tempfile.TemporaryFile() as stdout:
             pid, terminal = pty.fork()
             if pid == 0:
                 try:
                     os.chdir(self.root)
                     os.dup2(stdout.fileno(), 1)
-                    if editor is not None:
-                        os.environ["EDITOR"] = str(editor)
                     if write_limit is not None:
                         resource.setrlimit(resource.RLIMIT_FSIZE, (write_limit, write_limit))
-                    os.execv(BINARY, [BINARY, *args])
+                    os.execve(BINARY, [BINARY, *args], child_env)
                 finally:
                     os._exit(127)
 
@@ -86,7 +89,9 @@ class CliTest(unittest.TestCase):
             self.assertEqual(transcript.lower().count(b"passphrase: "), len(answers),
                              (args, transcript))
             self.assertTrue(os.WIFEXITED(status), (args, status, transcript))
-            self.assertEqual(os.WEXITSTATUS(status) == 0, success, (args, transcript))
+            self.assertEqual(os.WEXITSTATUS(status), 0 if success else 1, (args, transcript))
+            if diagnostic is not None:
+                self.assertIn(diagnostic, transcript, (args, transcript))
             stdout.seek(0)
             output = stdout.read()
             if not success:
@@ -178,14 +183,16 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), self.plaintext)
         self.assertEqual(set(self.root.iterdir()), {self.source, link})
 
-    def edit(self, script, success=True):
+    def make_editor(self, script):
         editor = self.root / "test editor"
-        editor.write_text(
-            '#!/bin/sh\nset -eu\nprintf "%s" "$1" > editor-path\n'
-            'cp "$1" editor-input\ncp "$1" "$1~"\n' + script
-        )
+        editor.write_text("#!/bin/sh\nset -eu\n" + script)
         editor.chmod(0o700)
-        self.cli("edit", self.source, answers=[SECRET], editor=editor, success=success)
+        return editor
+
+    def edit(self, script, success=True):
+        editor = self.make_editor('printf "%s" "$1" > editor-path\n'
+                                  'cp "$1" editor-input\ncp "$1" "$1~"\n' + script)
+        self.cli("edit", self.source, answers=[SECRET], env={"EDITOR": str(editor)}, success=success)
         workfile = self.root / (self.root / "editor-path").read_text()
         self.assertNotEqual(workfile, self.source)
         self.assertFalse(workfile.exists())
@@ -194,8 +201,42 @@ class CliTest(unittest.TestCase):
 
     def test_edit_requires_authentication(self):
         ciphertext = self.lock()
-        self.cli("edit", self.source, answers=[b"wrong"], success=False, editor="/bin/true")
+        editor = self.make_editor('printf launched > editor-launched\n')
+        marker = self.root / "editor-launched"
+        env = {"EDITOR": str(editor)}
+        self.cli("edit", self.source, answers=[b"wrong"], success=False, env=env)
+        self.assertFalse(marker.exists())
         self.assertEqual(self.source.read_bytes(), ciphertext)
+
+        self.cli("edit", self.source, answers=[SECRET], env=env)
+        self.assertEqual(marker.read_bytes(), b"launched")
+        self.assertEqual(self.source.read_bytes(), ciphertext)
+
+    def test_edit_rejects_bare_and_relative_editor_paths(self):
+        ciphertext = self.lock()
+        editor = self.make_editor('printf launched > editor-launched\n')
+        for variable in ("EDITOR", "VISUAL"):
+            for path, tmpdir in ((editor.name, self.root), ("./" + editor.name, self.root / "missing")):
+                with self.subTest(variable=variable, path=path):
+                    env = {"PATH": str(self.root), "TMPDIR": str(tmpdir),
+                           "EDITOR": "", "VISUAL": str(editor)}
+                    env[variable] = path
+                    self.cli("edit", self.source, answers=[SECRET], success=False, env=env,
+                             diagnostic=f"{variable} must be an absolute path".encode())
+                    self.assertFalse((self.root / "editor-launched").exists())
+                    self.assertEqual(self.source.read_bytes(), ciphertext)
+
+    def test_edit_editor_precedence(self):
+        ciphertext = self.lock()
+        editor = self.make_editor('printf launched > editor-launched\n')
+        marker = self.root / "editor-launched"
+        for env in ({"EDITOR": str(editor), "VISUAL": "invalid"},
+                    {"EDITOR": "", "VISUAL": str(editor)}, {"VISUAL": str(editor)}):
+            with self.subTest(env=env):
+                self.cli("edit", self.source, answers=[SECRET], env=env)
+                self.assertEqual(marker.read_bytes(), b"launched")
+                marker.unlink()
+                self.assertEqual(self.source.read_bytes(), ciphertext)
 
     def test_edit_updates_ciphertext(self):
         ciphertext = self.lock()
@@ -233,7 +274,7 @@ class CliTest(unittest.TestCase):
     def test_noninteractive_input_rejected(self):
         result = subprocess.run([BINARY, "lock", self.source], start_new_session=True,
                                 input=(SECRET + b"\n") * 2, capture_output=True, timeout=5)
-        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(self.source.read_bytes(), self.plaintext)
         self.assertEqual(list(self.root.iterdir()), [self.source])
 

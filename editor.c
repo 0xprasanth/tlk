@@ -48,13 +48,10 @@ static bool clear_directory(int fd)
     return closedir(dir) == 0 && ok;
 }
 
-static bool run_editor(char *path)
+static bool run_editor(char *editor, char *path)
 {
-    char *editor = getenv("EDITOR");
-    if (!editor || !*editor)
-        editor = getenv("VISUAL");
     char *custom[] = {editor, path, NULL};
-    char *fallback[] = {"vi", "-u", "NONE", "-i", "NONE", "-n", "--cmd",
+    char *fallback[] = {"/usr/bin/vi", "-u", "NONE", "-i", "NONE", "-n", "--cmd",
                         "set nomodeline nobackup nowritebackup shortmess+=F", path, NULL};
     char **args = editor && *editor ? custom : fallback;
 
@@ -65,7 +62,7 @@ static bool run_editor(char *path)
     bool ok = false;
     if (!interrupted) {
         pid_t child;
-        int error = posix_spawnp(&child, args[0], NULL, NULL, args, environ);
+        int error = posix_spawn(&child, args[0], NULL, NULL, args, environ);
         if (error) {
             fprintf(stderr, "tlock: cannot launch editor %s: %s\n", args[0], strerror(error));
         } else {
@@ -104,6 +101,17 @@ static bool run_editor(char *path)
 
 bool edit(const struct bytes *plain, struct bytes *edited)
 {
+    const char *variable = "EDITOR";
+    char *editor = getenv(variable);
+    if (!editor || !*editor) {
+        variable = "VISUAL";
+        editor = getenv(variable);
+    }
+    if (editor && *editor && editor[0] != '/') {
+        fprintf(stderr, "tlock: %s must be an absolute path to an editor executable\n", variable);
+        return false;
+    }
+
     const char *base = getenv("TMPDIR");
     if (!base || base[0] != '/')
         base = "/tmp";
@@ -148,7 +156,8 @@ bool edit(const struct bytes *plain, struct bytes *edited)
             }
             path[len] = '/';
             memcpy(path + len + 1, name, sizeof name);
-            ok = written && run_editor(path) && !interrupted && load_at(dir, name, edited, NULL);
+            ok = written && run_editor(editor, path) && !interrupted &&
+                 load_at(dir, name, edited, NULL);
             path[len] = '\0';
         }
         if (unlinkat(dir, name, 0) < 0 && errno != ENOENT) {

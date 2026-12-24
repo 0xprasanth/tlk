@@ -5,16 +5,29 @@ CPPFLAGS += -I$(OPENSSL_PREFIX)/include
 LDFLAGS += -L$(OPENSSL_PREFIX)/lib
 endif
 
-tlock: tlock.c editor.c tlock.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -Wall -Wextra -Wpedantic tlock.c editor.c $(LDFLAGS) -lcrypto $(LDLIBS) -o $@
+SOURCES = tlock.c editor.c
+BUILD_FLAGS = -std=c11 -Wall -Wextra -Wpedantic
+SANITIZE_FLAGS = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
+
+tlock: $(SOURCES) tlock.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(BUILD_FLAGS) $(SOURCES) $(LDFLAGS) -lcrypto $(LDLIBS) -o $@
+
+tlock-sanitize: $(SOURCES) tlock.h
+	clang $(CPPFLAGS) $(CFLAGS) $(BUILD_FLAGS) $(SANITIZE_FLAGS) $(SOURCES) $(LDFLAGS) -lcrypto $(LDLIBS) -o $@
 
 .PHONY: clean
 clean:
-	rm -f tlock
+	rm -f tlock tlock-sanitize
+	rm -rf tlock-sanitize.dSYM
 
 .PHONY: test
 test: tlock
-	python3 tests/cli.py
+	TLOCK_TEST_BINARY=./$< python3 tests/cli.py
+
+.PHONY: test-sanitize
+test-sanitize: tlock-sanitize
+	ASAN_OPTIONS=abort_on_error=1 UBSAN_OPTIONS=abort_on_error=1 \
+		TLOCK_TEST_BINARY=./$< python3 tests/cli.py
 
 PREFIX ?= /usr/local
 .PHONY: install

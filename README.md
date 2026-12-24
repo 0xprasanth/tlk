@@ -1,4 +1,4 @@
-# tlk
+# ![tlk](assets/tlk-banner.png)
 
 tlk encrypts text files in place on macOS and Linux. It keeps the filename
 and extension, so `notes.txt` stays `notes.txt`. Use `tlk view` to read the

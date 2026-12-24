@@ -31,6 +31,7 @@ test-sanitize: tlk-sanitize
 
 PREFIX ?= /usr/local
 .PHONY: install
-install: tlk
-	install -d "$(DESTDIR)$(PREFIX)/bin"
+install: tlk LICENSE
+	install -d "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/share/licenses/tlk"
+	install -m 0644 LICENSE "$(DESTDIR)$(PREFIX)/share/licenses/tlk/LICENSE"
 	install -m 0755 tlk "$(DESTDIR)$(PREFIX)/bin/tlk"

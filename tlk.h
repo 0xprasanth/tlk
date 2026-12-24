@@ -1,5 +1,5 @@
-#ifndef TLOCK_H
-#define TLOCK_H
+#ifndef TLK_H
+#define TLK_H
 
 #include <signal.h>
 #include <stdbool.h>

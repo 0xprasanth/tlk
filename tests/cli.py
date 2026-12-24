@@ -14,8 +14,8 @@ import tempfile
 import termios
 import unittest
 
-DEFAULT_BINARY = Path(__file__).resolve().parents[1] / "tlock"
-BINARY = Path(os.environ.get("TLOCK_TEST_BINARY", DEFAULT_BINARY)).resolve()
+DEFAULT_BINARY = Path(__file__).resolve().parents[1] / "tlk"
+BINARY = Path(os.environ.get("TLK_TEST_BINARY", DEFAULT_BINARY)).resolve()
 SECRET = "a test passphrase with spaces 🔐".encode()
 
 
@@ -25,7 +25,7 @@ class CliTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.source = self.root / "notes 日本語.txt"
-        self.locked = self.root / (self.source.name + ".tlock")
+        self.locked = self.root / (self.source.name + ".tlk")
         self.plaintext = b"private text\r\n\x00" + bytes(range(256))
         self.source.write_bytes(self.plaintext)
         self.source.chmod(0o644)
@@ -121,6 +121,17 @@ class CliTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.source.stat().st_mode), 0o600)
         self.assertEqual(list(self.root.iterdir()), [self.source])
 
+    def test_reads_legacy_v1_copy(self):
+        # Created with the pre-rename CLI at 22ffd1c using SECRET.
+        legacy = self.root / "example.txt.tlock"
+        legacy.write_bytes(bytes.fromhex(
+            "544c4f434b01916973fd76a1cfc9c2d851d0af1e71690dfdebd54d8211971873"
+            "27ec4fa778b6d3b4787b0d1e76763acf378466ea04d8625bbfc1659168694d"
+        ))
+        self.assertEqual(self.cli("view", legacy, answers=[SECRET]), b"Legacy note.\n")
+        self.cli("unlock", legacy, answers=[SECRET])
+        self.assertEqual(legacy.read_bytes(), b"Legacy note.\n")
+
     def test_empty_file_and_fresh_encryption(self):
         self.source.write_bytes(b"")
         first = self.lock()
@@ -143,7 +154,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), changed)
         self.assertEqual(list(self.root.iterdir()), [self.source])
 
-    def test_rejects_tlock_prefix_before_prompt(self):
+    def test_rejects_reserved_prefix_before_prompt(self):
         ciphertext = self.lock()
         for content in (ciphertext, b"TLOCK", b"TLOCK\xffunknown version"):
             self.source.write_bytes(content)

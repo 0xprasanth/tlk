@@ -2,7 +2,7 @@
 #define _DEFAULT_SOURCE
 #define _DARWIN_C_SOURCE
 #define _FILE_OFFSET_BITS 64
-#include "tlock.h"
+#include "tlk.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -34,11 +34,11 @@ struct secrets {
 static const uint64_t max_payload = (UINT64_C(1) << 36) - 32;
 
 static const char usage[] =
-    "Usage: tlock lock FILE                  Encrypt in place\n"
-    "       tlock lock --keep-original FILE  Create FILE.tlock and keep FILE\n"
-    "       tlock view FILE                  Print plaintext to stdout\n"
-    "       tlock edit FILE                  Edit and re-encrypt in place\n"
-    "       tlock unlock FILE                Restore plaintext in place\n"
+    "Usage: tlk lock FILE                  Encrypt in place\n"
+    "       tlk lock --keep-original FILE  Create FILE.tlk and keep FILE\n"
+    "       tlk view FILE                  Print plaintext to stdout\n"
+    "       tlk edit FILE                  Edit and re-encrypt in place\n"
+    "       tlk unlock FILE                Restore plaintext in place\n"
     "Enter a passphrase of 1 to 128 bytes at the terminal.\n";
 
 volatile sig_atomic_t interrupted;
@@ -305,7 +305,7 @@ static bool publish(const char *path, const struct stat *snapshot,
 
     const char *slash = strrchr(path, '/');
     size_t prefix = slash ? (size_t)(slash - path + 1) : 0;
-    const char pattern[] = ".tlock.XXXXXX";
+    const char pattern[] = ".tlk.XXXXXX";
     char *tmp = malloc(prefix + sizeof pattern);
     if (!tmp) {
         if (secrets)
@@ -346,13 +346,13 @@ static bool run(enum command cmd, const char *path, struct bytes input,
     if (cmd == LOCK)
         return publish(path, snapshot, input, secrets);
     if (cmd == COPY) {
-        size_t size = strlen(path) + sizeof ".tlock";
+        size_t size = strlen(path) + sizeof ".tlk";
         char *dest = malloc(size);
         if (!dest) {
             perror("malloc");
             return false;
         }
-        snprintf(dest, size, "%s.tlock", path);
+        snprintf(dest, size, "%s.tlk", path);
         bool ok = publish(dest, NULL, input, secrets);
         if (ok)
             fprintf(stderr, "Created %s. The original plaintext remains on disk.\n", dest);
@@ -423,7 +423,7 @@ int main(int argc, char **argv)
     if (locking && marked) {
         fprintf(stderr, "Already encrypted or starts with the reserved TLOCK signature.\n");
     } else if (!locking && (input.len < OVERHEAD || memcmp(input.data, magic, sizeof magic))) {
-        fprintf(stderr, "Invalid or unsupported tlock file.\n");
+        fprintf(stderr, "Invalid or unsupported tlk file.\n");
     } else {
         struct secrets *secrets = mmap(NULL, sizeof *secrets, PROT_READ | PROT_WRITE,
                                       MAP_PRIVATE | MAP_ANON, -1, 0);

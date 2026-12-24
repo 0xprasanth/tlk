@@ -4,6 +4,20 @@ Encrypt a text file in place on macOS or Linux. The name and extension stay the 
 Use `tlock` in a terminal to view, edit, or unlock the file. Finder, VS Code, and
 `cat` see binary data when they open a locked file directly.
 
+## What locking protects
+
+tlock protects the contents of a locked file if someone obtains a copy without
+the passphrase. The filename and file size remain visible. Use a long, unique
+passphrase. **There is no recovery key.** Keep a protected backup.
+
+**Locking does not securely erase earlier plaintext.** Backups, snapshots,
+and open file handles can retain it. The `--keep-original` option deliberately
+leaves a readable copy.
+
+Use tlock on a trusted computer and account. Anyone who controls your session,
+terminal, or editor can see data while you work. Use a directory you control
+and avoid simultaneous writes.
+
 ## Build
 
 Install a C11 compiler, Make, and OpenSSL with development headers.
@@ -24,6 +38,8 @@ make
 
 For a custom OpenSSL installation, run `make OPENSSL_PREFIX=/path/to/openssl`.
 Run `make test` with Python 3 installed to exercise the CLI through a terminal.
+Run `make test-sanitize` with Clang to repeat the tests under AddressSanitizer
+and UndefinedBehaviorSanitizer. This builds a separate `tlock-sanitize` executable.
 
 To install for your account, run `make install PREFIX="$HOME/.local"`.
 Add `$HOME/.local/bin` to your `PATH` to use `tlock` from any directory.
@@ -31,8 +47,7 @@ Add `$HOME/.local/bin` to your `PATH` to use `tlock` from any directory.
 ## Try it on a sample file
 
 Run this example in a directory without an existing `notes.txt`.
-Use a long, unique passphrase. If you lose it, tlock has no recovery key.
-Keep a backup of important data while you evaluate this first version.
+Before you run `edit`, [choose a trusted editor](#choose-an-editor).
 
 ```sh
 printf 'Meet at noon.\n' > notes.txt
@@ -56,9 +71,16 @@ The same commands work with dotfiles and extensionless names, such as `.env` and
 
 ## Choose an editor
 
-Set `EDITOR` to one executable that waits until editing finishes, for example
-`EDITOR=nano ./tlock edit notes.txt`. Use a wrapper script for options.
-If `EDITOR` is empty, tlock tries `VISUAL`, then `vi`.
+Set `EDITOR` to the absolute path of a trusted executable that waits until you
+finish editing. For example, if nano is installed at `/usr/bin/nano`, run
+`EDITOR=/usr/bin/nano ./tlock edit notes.txt`. For options, use the absolute
+path of a trusted wrapper script.
+
+tlock uses the first nonempty value of `EDITOR` and `VISUAL`. It rejects bare
+names such as `nano` and relative paths. If both variables are empty or unset,
+tlock runs `/usr/bin/vi`. It never searches `PATH` for the editor. An absolute
+path fixes which program tlock starts. You still need to trust the program,
+its configuration, and its plugins.
 
 Editing writes plaintext to a private temporary directory. Use a trusted editor
 and temporary directory. An editor can create backups or history elsewhere.
@@ -67,14 +89,17 @@ when you only want to read.
 
 ## File and security limits
 
-- Use a regular file with a single link in a directory you control. tlock rejects
-  symbolic links and multiply linked files. Avoid simultaneous writes.
+- Use a regular file with a single link. tlock rejects symbolic links and multiply
+  linked files.
 - Replacements use owner-only permissions, mode `0600`. The filename stays the same,
   but the inode changes. Prior permissions, ownership, extended attributes, and
-  timestamps may change. Backups, snapshots, and already-open handles can retain
-  earlier contents. Locking does not securely erase them.
+  timestamps may change.
 - The passphrase prompt accepts 1 to 128 bytes in a foreground terminal. It hides
   input. tlock accepts no passphrase argument and saves no key.
+- tlock asks the OS to keep the passphrase, confirmation, and derived key in RAM.
+  If the OS refuses, tlock warns on standard error and continues. It clears these
+  buffers before releasing them. The lock does not cover file contents, OpenSSL
+  internal buffers, or the editor's memory.
 - Files must fit in memory. Allow space for multiple copies and about 128 MiB for
   key derivation. The format limits plaintext to 64 GiB minus 32 bytes.
 - Version 1 stores `TLOCK`, version byte `0x01`, a random 16-byte salt, a random

@@ -12,29 +12,45 @@ byte against the original text or your saved edits.
 > **There is no recovery key.** Use a long, unique passphrase and keep a
 > protected backup. Locking a file does not securely erase earlier copies.
 
-## Build from source
+## Install
 
-You need a C11 compiler, Make, and the OpenSSL development headers.
-Run the commands for your system from the repository root.
+You need Git, a C11 compiler, Make, and the OpenSSL development headers.
+If you have those tools, run this command in a directory without a `tlk` folder.
+
+```sh
+git clone --depth 1 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
+```
+
+If you already have the source, run `sh install.sh` from the repository root.
+The [installer](install.sh) builds tlk, checks that it runs, and installs
+it in `$HOME/.local/bin`. It leaves your shell configuration alone.
+
+If your shell can't find `tlk`, add this line to `~/.zshrc` or `~/.bashrc`
+and run it in the current terminal.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Run `tlk --help` to check the installation. To install elsewhere, use
+an absolute path, such as `PREFIX="$HOME/tools" sh install.sh`.
+
+### Install build dependencies
 
 **macOS** with Xcode Command Line Tools and Homebrew
 
 ```sh
 brew install openssl
-make
 ```
 
 **Debian or Ubuntu**
 
 ```sh
-sudo apt-get install build-essential libssl-dev
-make
+sudo apt-get install git build-essential libssl-dev
 ```
 
-For a custom OpenSSL installation, run `make OPENSSL_PREFIX=/path/to/openssl`.
-To install tlk for your account, run `make install PREFIX="$HOME/.local"`
-and add `$HOME/.local/bin` to your `PATH`. If you skip installation, use
-`./tlk` in the examples below.
+For a custom OpenSSL installation, run `OPENSSL_PREFIX=/path/to/openssl sh install.sh`.
+To build without installing, run `make` and use `./tlk` in the examples below.
 
 ## Lock and read a sample note
 

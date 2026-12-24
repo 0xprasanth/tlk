@@ -15,5 +15,16 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang libssl-dev
       - if: runner.os == 'macOS'
         run: brew install openssl
+      - name: Check local installation and failed upgrades
+        run: |
+          export PREFIX="$RUNNER_TEMP/tlk install"
+          sh install.sh
+          "$PREFIX/bin/tlk" --help
+          cmp LICENSE "$PREFIX/share/licenses/tlk/LICENSE"
+          cp "$PREFIX/bin/tlk" "$RUNNER_TEMP/original"
+          if CC=false sh install.sh; then
+            exit 1
+          fi
+          cmp "$RUNNER_TEMP/original" "$PREFIX/bin/tlk"
       - run: make test
       - run: make test-sanitize

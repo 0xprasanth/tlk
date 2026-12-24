@@ -1,7 +1,7 @@
 #define _DARWIN_C_SOURCE
 #define _XOPEN_SOURCE 700
 #define _FILE_OFFSET_BITS 64
-#include "tlock.h"
+#include "tlk.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -48,13 +48,10 @@ static bool clear_directory(int fd)
     return closedir(dir) == 0 && ok;
 }
 
-static bool run_editor(char *path)
+static bool run_editor(char *editor, char *path)
 {
-    char *editor = getenv("EDITOR");
-    if (!editor || !*editor)
-        editor = getenv("VISUAL");
     char *custom[] = {editor, path, NULL};
-    char *fallback[] = {"vi", "-u", "NONE", "-i", "NONE", "-n", "--cmd",
+    char *fallback[] = {"/usr/bin/vi", "-u", "NONE", "-i", "NONE", "-n", "--cmd",
                         "set nomodeline nobackup nowritebackup shortmess+=F", path, NULL};
     char **args = editor && *editor ? custom : fallback;
 
@@ -65,9 +62,9 @@ static bool run_editor(char *path)
     bool ok = false;
     if (!interrupted) {
         pid_t child;
-        int error = posix_spawnp(&child, args[0], NULL, NULL, args, environ);
+        int error = posix_spawn(&child, args[0], NULL, NULL, args, environ);
         if (error) {
-            fprintf(stderr, "tlock: cannot launch editor %s: %s\n", args[0], strerror(error));
+            fprintf(stderr, "tlk: cannot launch editor %s: %s\n", args[0], strerror(error));
         } else {
             int status;
             for (;;) {
@@ -80,11 +77,11 @@ static bool run_editor(char *path)
                 if (done == child) {
                     ok = !interrupted && WIFEXITED(status) && WEXITSTATUS(status) == 0;
                     if (!ok && !interrupted)
-                        fputs("tlock: editor exited unsuccessfully\n", stderr);
+                        fputs("tlk: editor exited unsuccessfully\n", stderr);
                     break;
                 }
                 if (done < 0 && errno != EINTR) {
-                    perror("tlock: waiting for editor");
+                    perror("tlk: waiting for editor");
                     break;
                 }
                 if (done == 0) {
@@ -104,10 +101,21 @@ static bool run_editor(char *path)
 
 bool edit(const struct bytes *plain, struct bytes *edited)
 {
+    const char *variable = "EDITOR";
+    char *editor = getenv(variable);
+    if (!editor || !*editor) {
+        variable = "VISUAL";
+        editor = getenv(variable);
+    }
+    if (editor && *editor && editor[0] != '/') {
+        fprintf(stderr, "tlk: %s must be an absolute path to an editor executable\n", variable);
+        return false;
+    }
+
     const char *base = getenv("TMPDIR");
     if (!base || base[0] != '/')
         base = "/tmp";
-    static const char suffix[] = "/tlock-edit.XXXXXX";
+    static const char suffix[] = "/tlk-edit.XXXXXX";
     static const char name[] = "file";
     size_t base_len = strlen(base);
     if (base[base_len - 1] == '/')
@@ -115,7 +123,7 @@ bool edit(const struct bytes *plain, struct bytes *edited)
     size_t len = base_len + sizeof suffix - 1;
     char *path = malloc(len + sizeof name + 1);
     if (!path) {
-        perror("tlock: allocating editor path");
+        perror("tlk: allocating editor path");
         return false;
     }
     memcpy(path, base, base_len);
@@ -125,7 +133,7 @@ bool edit(const struct bytes *plain, struct bytes *edited)
     char *directory = mkdtemp(path);
     umask(mask);
     if (!directory) {
-        perror("tlock: creating editor directory");
+        perror("tlk: creating editor directory");
         free(path);
         return false;
     }
@@ -133,32 +141,33 @@ bool edit(const struct bytes *plain, struct bytes *edited)
     bool ok = false;
     int dir = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (dir < 0) {
-        perror("tlock: opening editor directory");
+        perror("tlk: opening editor directory");
     } else {
         int fd = openat(dir, name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
         if (fd < 0) {
-            perror("tlock: creating editor file");
+            perror("tlk: creating editor file");
         } else {
             bool written = fchmod(fd, 0600) == 0 && write_all(fd, plain->data, plain->len);
             if (!written)
-                perror("tlock: writing editor file");
+                perror("tlk: writing editor file");
             if (close(fd) < 0) {
-                perror("tlock: closing editor file");
+                perror("tlk: closing editor file");
                 written = false;
             }
             path[len] = '/';
             memcpy(path + len + 1, name, sizeof name);
-            ok = written && run_editor(path) && !interrupted && load_at(dir, name, edited, NULL);
+            ok = written && run_editor(editor, path) && !interrupted &&
+                 load_at(dir, name, edited, NULL);
             path[len] = '\0';
         }
         if (unlinkat(dir, name, 0) < 0 && errno != ENOENT) {
-            perror("tlock: removing temporary plaintext");
+            perror("tlk: removing temporary plaintext");
             ok = false;
         }
         int entries = openat(dir, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         close(dir);
         if (entries < 0 || !clear_directory(entries)) {
-            fprintf(stderr, "tlock: cannot clean editor directory %s\n", path);
+            fprintf(stderr, "tlk: cannot clean editor directory %s\n", path);
             ok = false;
         }
     }

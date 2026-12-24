@@ -1,86 +1,173 @@
-# tlock
+# tlk
 
-Encrypt a text file in place on macOS or Linux. The name and extension stay the same.
-Use `tlock` in a terminal to view, edit, or unlock the file. Finder, VS Code, and
-`cat` see binary data when they open a locked file directly.
+tlk encrypts text files in place on macOS and Linux. It keeps the filename
+and extension, so `notes.txt` stays `notes.txt`. Use `tlk view` to read the
+note or `tlk edit` to change it without unlocking the original.
 
-## Build
+The CLI is written in C and uses OpenSSL. Before `lock` or `edit` replaces
+a file, tlk reads back the encrypted copy, decrypts it, and checks every
+byte against the original text or your saved edits.
 
-Install a C11 compiler, Make, and OpenSSL with development headers.
+> [!IMPORTANT]
+> **There is no recovery key.** Use a long, unique passphrase and keep a
+> protected backup. Locking a file does not securely erase earlier copies.
 
-On macOS with Xcode Command Line Tools and Homebrew, run
+## Install
+
+You need Git, a C11 compiler, Make, and the OpenSSL development headers.
+If you have those tools, run this command in a directory without a `tlk` folder.
+
+```sh
+git clone --depth 1 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
+```
+
+If you already have the source, run `sh install.sh` from the repository root.
+The [installer](install.sh) builds tlk, checks that it runs, and installs
+it in `$HOME/.local/bin`. It leaves your shell configuration alone.
+
+If your shell can't find `tlk`, add this line to `~/.zshrc` or `~/.bashrc`
+and run it in the current terminal.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Run `tlk --help` to check the installation. To install elsewhere, use
+an absolute path, such as `PREFIX="$HOME/tools" sh install.sh`.
+
+### Install build dependencies
+
+**macOS** with Xcode Command Line Tools and Homebrew
 
 ```sh
 brew install openssl
-make
 ```
 
-On Debian or Ubuntu, run
+**Debian or Ubuntu**
 
 ```sh
-sudo apt-get install build-essential libssl-dev
-make
+sudo apt-get install git build-essential libssl-dev
 ```
 
-For a custom OpenSSL installation, run `make OPENSSL_PREFIX=/path/to/openssl`.
-Run `make test` with Python 3 installed to exercise the CLI through a terminal.
+For a custom OpenSSL installation, run `OPENSSL_PREFIX=/path/to/openssl sh install.sh`.
+To build without installing, run `make` and use `./tlk` in the examples below.
 
-To install for your account, run `make install PREFIX="$HOME/.local"`.
-Add `$HOME/.local/bin` to your `PATH` to use `tlock` from any directory.
+## Lock and read a sample note
 
-## Try it on a sample file
-
-Run this example in a directory without an existing `notes.txt`.
-Use a long, unique passphrase. If you lose it, tlock has no recovery key.
-Keep a backup of important data while you evaluate this first version.
+Run each command in the same terminal. The first command creates a temporary
+directory for the note. Enter a passphrase twice to lock the note and once
+more to read it. The terminal hides your input.
 
 ```sh
-printf 'Meet at noon.\n' > notes.txt
-./tlock lock notes.txt
-./tlock view notes.txt
-./tlock edit notes.txt
-./tlock unlock notes.txt
+demo=$(mktemp -d)
+printf 'Meet at noon.\n' > "$demo/notes.txt"
+tlk lock "$demo/notes.txt"
+tlk view "$demo/notes.txt"
 ```
 
-- `lock` asks twice and replaces the file with verified ciphertext.
-- `view` asks every time and writes the authenticated text to standard output.
-  The file stays encrypted. Your terminal scrollback or a redirected command can retain plaintext.
-- `edit` asks once. Save and exit the editor to re-encrypt your changes with the same passphrase.
-  An editor failure leaves the original alone. If another process changes the original,
-  tlock refuses to replace it and discards the edit.
-- `unlock` permanently replaces the ciphertext with plaintext.
+The `view` command prints the note and leaves the file encrypted.
 
-To keep the readable original, run `./tlock lock --keep-original notes.txt`.
-This creates `notes.txt.tlock` and refuses to overwrite an existing copy.
-The same commands work with dotfiles and extensionless names, such as `.env` and `secrets`.
+```text
+Meet at noon.
+```
+
+Use `unlock` to restore the readable file.
+
+```sh
+tlk unlock "$demo/notes.txt"
+```
+
+## Commands
+
+When you run `view`, `edit`, or `unlock`, tlk checks the passphrase and
+authenticates the file before it reveals any text. If authentication fails,
+the file stays unchanged.
+
+| Command | Result |
+| --- | --- |
+| `tlk lock notes.txt` | Replaces the text in `notes.txt` with encrypted data. |
+| `tlk lock --keep-original notes.txt` | Leaves `notes.txt` readable and creates `notes.txt.tlk`. Fails if the copy already exists. |
+| `tlk view notes.txt` | Prints the text to standard output and leaves the encrypted file unchanged. |
+| `tlk edit notes.txt` | Opens a temporary copy in your editor. Saves changes under the same passphrase when the editor exits successfully. |
+| `tlk unlock notes.txt` | Replaces the encrypted file with readable text. |
+
+If you used `--keep-original`, pass the encrypted copy to subsequent commands,
+such as `tlk view notes.txt.tlk`. tlk recognizes locked files by their
+header, so names like `.env` and `secrets` work too.
+Existing `.tlock` files still work. Run `tlk view notes.txt.tlock` without
+renaming or re-encrypting the file.
 
 ## Choose an editor
 
-Set `EDITOR` to one executable that waits until editing finishes, for example
-`EDITOR=nano ./tlock edit notes.txt`. Use a wrapper script for options.
-If `EDITOR` is empty, tlock tries `VISUAL`, then `vi`.
+Use a trusted editor that waits until you finish editing. If nano is at
+`/usr/bin/nano`, you can edit a locked note with this command.
 
-Editing writes plaintext to a private temporary directory. Use a trusted editor
-and temporary directory. An editor can create backups or history elsewhere.
-A crash or forced termination can leave temporary files behind. Use `view`
-when you only want to read.
+```sh
+EDITOR=/usr/bin/nano tlk edit notes.txt
+```
 
-## File and security limits
+tlk checks `EDITOR` first, then `VISUAL`. The first nonempty value must be
+an absolute path to an executable. tlk never searches `PATH` for the editor.
+For editor options, use a trusted wrapper script.
+If both variables are empty or unset, tlk runs `/usr/bin/vi`.
 
-- Use a regular file with a single link in a directory you control. tlock rejects
-  symbolic links and multiply linked files. Avoid simultaneous writes.
-- Replacements use owner-only permissions, mode `0600`. The filename stays the same,
-  but the inode changes. Prior permissions, ownership, extended attributes, and
-  timestamps may change. Backups, snapshots, and already-open handles can retain
-  earlier contents. Locking does not securely erase them.
-- The passphrase prompt accepts 1 to 128 bytes in a foreground terminal. It hides
-  input. tlock accepts no passphrase argument and saves no key.
-- Files must fit in memory. Allow space for multiple copies and about 128 MiB for
-  key derivation. The format limits plaintext to 64 GiB minus 32 bytes.
-- Version 1 stores `TLOCK`, version byte `0x01`, a random 16-byte salt, a random
-  12-byte nonce, ciphertext, and a 16-byte authentication tag. The first five
-  bytes are reserved. Locking refuses any input that already starts with `TLOCK`.
-- OpenSSL derives a 256-bit key with scrypt using `N=131072`, `r=8`, and `p=1`.
-  AES-256-GCM authenticates the header and contents. The name and length remain visible.
-  Before replacing a file, tlock syncs and reopens the staged output, decrypts it
-  if encrypted, and compares every plaintext byte to the intended contents.
+Save your changes and exit the editor. If the editor fails or tlk detects
+that another process changed the original, tlk discards your edits.
+
+## Security and limits
+
+- **Visible data.** The filename and content length remain visible. Backups,
+  snapshots, and programs with the original file open can retain readable text.
+- **Plaintext exposure.** Use a trusted computer, terminal, editor, and temporary directory.
+  Terminal scrollback and redirected output can retain text from `view`.
+  The `edit` command writes plaintext to a private temporary directory.
+  A crash can leave files behind, and editor plugins can save copies elsewhere.
+- **Passphrases.** tlk accepts 1 to 128 bytes at a foreground terminal.
+  It never takes a passphrase as a command argument or saves a key.
+  It tries to keep the passphrase, confirmation, and key in RAM with `mlock`.
+  If that fails, tlk warns you and continues. It clears these buffers after use.
+  This protection excludes file contents, OpenSSL internals, and editor memory.
+- **Files.** Use a regular file in a directory you control. Avoid concurrent
+  writes. tlk rejects symbolic links and files with multiple hard links.
+  Replacements have owner-only permissions (`0600`) and a new inode.
+  Ownership, timestamps, and extended attributes may change.
+- **Memory.** Allow room for multiple copies of the file in RAM and about
+  128 MiB for key derivation. The format limits plaintext to 64 GiB minus 32 bytes.
+
+## How in-place encryption works
+
+1. OpenSSL derives a 256-bit key from the passphrase and a fresh random salt
+   with scrypt (`N=131072`, `r=8`, `p=1`). AES-256-GCM encrypts the contents
+   and authenticates both the header and the contents.
+2. tlk writes a temporary file in the same directory, syncs it to disk,
+   and reopens it. For encrypted output, tlk decrypts the file before
+   comparing it with the intended plaintext.
+3. Before replacing the original, tlk checks whether the file is busy or
+   has changed. If the checks pass, it renames the verified file into place.
+
+The [version 1 format](tlk.c) uses a fresh random salt and nonce for each encryption.
+
+```text
+TLOCK | 0x01 | salt (16 bytes) | nonce (12 bytes) | ciphertext | tag (16 bytes)
+```
+
+To prevent double encryption, `lock` refuses any file whose first five bytes
+are `TLOCK`, even if the rest is plain text.
+
+## Run the tests
+
+The [CLI tests](tests/cli.py) use a pseudo-terminal to check passphrase prompts,
+round trips, tampered data, failed writes, and conflicting edits.
+
+```sh
+make test           # Requires Python 3
+make test-sanitize  # Also requires Clang
+```
+
+The second command builds `tlk-sanitize` and runs the same tests under
+AddressSanitizer and UndefinedBehaviorSanitizer.
+[GitHub Actions](.github/workflows/test.yml) runs both commands on macOS and Linux.
+
+## License
+
+[ISC License](LICENSE) © 2026 Prasanth A R

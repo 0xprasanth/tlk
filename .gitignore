@@ -1,4 +1,6 @@
-/tlock
-/tlock.dSYM/
+/tlk
+/tlk.dSYM/
+/tlk-sanitize
+/tlk-sanitize.dSYM/
 *.o
 __pycache__/

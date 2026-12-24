@@ -1,7 +1,8 @@
 #define _XOPEN_SOURCE 700
+#define _DEFAULT_SOURCE
 #define _DARWIN_C_SOURCE
 #define _FILE_OFFSET_BITS 64
-#include "tlock.h"
+#include "tlk.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -12,6 +13,7 @@
 #include <string.h>
 #include <sys/select.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
@@ -24,14 +26,19 @@ enum command { LOCK, COPY, VIEW, EDIT, UNLOCK };
 static const unsigned char magic[] = {'T','L','O','C','K',1};
 enum { SALT = sizeof magic, NONCE = SALT + 16, HEADER = NONCE + 12,
        TAG = 16, OVERHEAD = HEADER + TAG, PASS_MAX_BYTES = 128, CHUNK = 1 << 20 };
+struct secrets {
+    char pass[PASS_MAX_BYTES + 2];
+    char confirmation[PASS_MAX_BYTES + 2];
+    unsigned char key[32];
+};
 static const uint64_t max_payload = (UINT64_C(1) << 36) - 32;
 
 static const char usage[] =
-    "Usage: tlock lock FILE                  Encrypt in place\n"
-    "       tlock lock --keep-original FILE  Create FILE.tlock and keep FILE\n"
-    "       tlock view FILE                  Print plaintext to stdout\n"
-    "       tlock edit FILE                  Edit and re-encrypt in place\n"
-    "       tlock unlock FILE                Restore plaintext in place\n"
+    "Usage: tlk lock FILE                  Encrypt in place\n"
+    "       tlk lock --keep-original FILE  Create FILE.tlk and keep FILE\n"
+    "       tlk view FILE                  Print plaintext to stdout\n"
+    "       tlk edit FILE                  Edit and re-encrypt in place\n"
+    "       tlk unlock FILE                Restore plaintext in place\n"
     "Enter a passphrase of 1 to 128 bytes at the terminal.\n";
 
 volatile sig_atomic_t interrupted;
@@ -60,7 +67,7 @@ static bool prompt(int fd, const char *text, char *pass, const sigset_t *mask)
     return true;
 }
 
-static bool get_passphrase(char *pass, bool confirm)
+static bool get_passphrase(struct secrets *secrets, bool confirm)
 {
     int fd = open("/dev/tty", O_RDWR | O_NONBLOCK);
     if (fd < 0 && errno == EPERM && tcgetsid(STDERR_FILENO) == getsid(0) &&
@@ -85,15 +92,15 @@ static bool get_passphrase(char *pass, bool confirm)
         return false;
     }
     bool ok = !interrupted && tcsetattr(fd, TCSAFLUSH, &hidden) == 0 &&
-              prompt(fd, "Passphrase: ", pass, &saved);
+              prompt(fd, "Passphrase: ", secrets->pass, &saved);
     if (ok && confirm) {
-        char second[PASS_MAX_BYTES + 2] = {0};
-        ok = prompt(fd, "Confirm passphrase: ", second, &saved);
-        if (ok && CRYPTO_memcmp(pass, second, sizeof second)) {
+        ok = prompt(fd, "Confirm passphrase: ", secrets->confirmation, &saved);
+        if (ok && CRYPTO_memcmp(secrets->pass, secrets->confirmation,
+                                sizeof secrets->confirmation)) {
             fprintf(stderr, "Passphrases do not match.\n");
             ok = false;
         }
-        OPENSSL_cleanse(second, sizeof second);
+        OPENSSL_cleanse(secrets->confirmation, sizeof secrets->confirmation);
     }
     if (tcsetattr(fd, TCSAFLUSH, &old) < 0) {
         perror("Could not restore terminal");
@@ -114,7 +121,7 @@ static struct bytes payload(struct bytes envelope)
     return (struct bytes){envelope.data + HEADER, envelope.len - OVERHEAD};
 }
 
-static bool transform(struct bytes envelope, const char *pass, bool lock)
+static bool transform(struct bytes envelope, struct secrets *secrets, bool lock)
 {
     unsigned char *buf = envelope.data;
     size_t len = envelope.len - OVERHEAD;
@@ -125,15 +132,14 @@ static bool transform(struct bytes envelope, const char *pass, bool lock)
             return false;
     }
 
-    unsigned char key[32];
-    bool ok = EVP_PBE_scrypt(pass, strlen(pass), buf + SALT, 16,
-                             131072, 8, 1, 256ULL << 20, key, sizeof key) == 1;
+    bool ok = EVP_PBE_scrypt(secrets->pass, strlen(secrets->pass), buf + SALT, 16,
+                             131072, 8, 1, 256ULL << 20, secrets->key, sizeof secrets->key) == 1;
 
     EVP_CIPHER_CTX *ctx = ok ? EVP_CIPHER_CTX_new() : NULL;
     int n;
-    ok = ctx && EVP_CipherInit_ex(ctx, EVP_aes_256_gcm(), NULL, key, buf + NONCE, lock) == 1 &&
+    ok = ctx && EVP_CipherInit_ex(ctx, EVP_aes_256_gcm(), NULL, secrets->key, buf + NONCE, lock) == 1 &&
          EVP_CipherUpdate(ctx, NULL, &n, buf, HEADER) == 1;
-    OPENSSL_cleanse(key, sizeof key);
+    OPENSSL_cleanse(secrets->key, sizeof secrets->key);
 
     while (ok && len && !interrupted) {
         int count = len > CHUNK ? CHUNK : (int)len;
@@ -232,17 +238,17 @@ static bool unchanged(const struct stat *a, const struct stat *b)
            first.tv_nsec == second.tv_nsec;
 }
 
-static bool verify(const char *tmp, struct bytes plain, const char *pass)
+static bool verify(const char *tmp, struct bytes plain, struct secrets *secrets)
 {
     struct bytes check = {0};
     struct stat staged, current;
     if (!load_at(AT_FDCWD, tmp, &check, &staged))
         return false;
     bool ok;
-    if (pass) {
+    if (secrets) {
         ok = check.len == plain.len + OVERHEAD &&
              !memcmp(check.data, magic, sizeof magic) &&
-             transform(check, pass, false) && matches(payload(check), plain);
+             transform(check, secrets, false) && matches(payload(check), plain);
     } else {
         ok = matches(check, plain);
     }
@@ -275,10 +281,10 @@ static bool replace(const char *tmp, const char *path, const struct stat *snapsh
 }
 
 static bool publish(const char *path, const struct stat *snapshot,
-                    struct bytes plain, const char *pass)
+                    struct bytes plain, struct secrets *secrets)
 {
     struct bytes output = plain;
-    if (pass) {
+    if (secrets) {
         if (plain.len > max_payload || plain.len > SIZE_MAX - OVERHEAD) {
             fprintf(stderr, "File too large to encrypt.\n");
             return false;
@@ -290,7 +296,7 @@ static bool publish(const char *path, const struct stat *snapshot,
             return false;
         }
         memcpy(output.data + HEADER, plain.data, plain.len);
-        if (!transform(output, pass, true)) {
+        if (!transform(output, secrets, true)) {
             fprintf(stderr, "Encryption failed.\n");
             release(output);
             return false;
@@ -299,10 +305,10 @@ static bool publish(const char *path, const struct stat *snapshot,
 
     const char *slash = strrchr(path, '/');
     size_t prefix = slash ? (size_t)(slash - path + 1) : 0;
-    const char pattern[] = ".tlock.XXXXXX";
+    const char pattern[] = ".tlk.XXXXXX";
     char *tmp = malloc(prefix + sizeof pattern);
     if (!tmp) {
-        if (pass)
+        if (secrets)
             release(output);
         perror("malloc");
         return false;
@@ -312,7 +318,7 @@ static bool publish(const char *path, const struct stat *snapshot,
     int fd = mkstemp(tmp);
     bool ok = fd >= 0 && fchmod(fd, 0600) == 0 &&
               write_all(fd, output.data, output.len) && fsync(fd) == 0;
-    if (pass)
+    if (secrets)
         release(output);
     if (!ok && !interrupted)
         perror(path);
@@ -321,7 +327,7 @@ static bool publish(const char *path, const struct stat *snapshot,
         ok = false;
     }
 
-    ok = ok && !interrupted && verify(tmp, plain, pass) && !interrupted;
+    ok = ok && !interrupted && verify(tmp, plain, secrets) && !interrupted;
     if (ok && snapshot) {
         ok = replace(tmp, path, snapshot);
     } else if (ok && link(tmp, path)) {
@@ -335,26 +341,26 @@ static bool publish(const char *path, const struct stat *snapshot,
 }
 
 static bool run(enum command cmd, const char *path, struct bytes input,
-                const struct stat *snapshot, const char *pass)
+                const struct stat *snapshot, struct secrets *secrets)
 {
     if (cmd == LOCK)
-        return publish(path, snapshot, input, pass);
+        return publish(path, snapshot, input, secrets);
     if (cmd == COPY) {
-        size_t size = strlen(path) + sizeof ".tlock";
+        size_t size = strlen(path) + sizeof ".tlk";
         char *dest = malloc(size);
         if (!dest) {
             perror("malloc");
             return false;
         }
-        snprintf(dest, size, "%s.tlock", path);
-        bool ok = publish(dest, NULL, input, pass);
+        snprintf(dest, size, "%s.tlk", path);
+        bool ok = publish(dest, NULL, input, secrets);
         if (ok)
             fprintf(stderr, "Created %s. The original plaintext remains on disk.\n", dest);
         free(dest);
         return ok;
     }
 
-    if (!transform(input, pass, false)) {
+    if (!transform(input, secrets, false)) {
         fprintf(stderr, "Wrong passphrase or damaged file.\n");
         return false;
     }
@@ -371,7 +377,7 @@ static bool run(enum command cmd, const char *path, struct bytes input,
 
     struct bytes edited = {0};
     bool ok = edit(&plain, &edited) && !interrupted &&
-              (matches(plain, edited) || publish(path, snapshot, edited, pass));
+              (matches(plain, edited) || publish(path, snapshot, edited, secrets));
     release(edited);
     return ok;
 }
@@ -417,11 +423,19 @@ int main(int argc, char **argv)
     if (locking && marked) {
         fprintf(stderr, "Already encrypted or starts with the reserved TLOCK signature.\n");
     } else if (!locking && (input.len < OVERHEAD || memcmp(input.data, magic, sizeof magic))) {
-        fprintf(stderr, "Invalid or unsupported tlock file.\n");
+        fprintf(stderr, "Invalid or unsupported tlk file.\n");
     } else {
-        char pass[PASS_MAX_BYTES + 2] = {0};
-        ok = get_passphrase(pass, locking) && run(cmd, path, input, &snapshot, pass);
-        OPENSSL_cleanse(pass, sizeof pass);
+        struct secrets *secrets = mmap(NULL, sizeof *secrets, PROT_READ | PROT_WRITE,
+                                      MAP_PRIVATE | MAP_ANON, -1, 0);
+        if (secrets == MAP_FAILED) {
+            perror("Could not allocate passphrase and key memory");
+        } else {
+            if (mlock(secrets, sizeof *secrets) < 0)
+                perror("Warning: could not lock passphrase and key memory");
+            ok = get_passphrase(secrets, locking) && run(cmd, path, input, &snapshot, secrets);
+            OPENSSL_cleanse(secrets, sizeof *secrets);
+            munmap(secrets, sizeof *secrets);
+        }
     }
     release(input);
     if (interrupted)

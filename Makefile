@@ -5,19 +5,33 @@ CPPFLAGS += -I$(OPENSSL_PREFIX)/include
 LDFLAGS += -L$(OPENSSL_PREFIX)/lib
 endif
 
-tlock: tlock.c editor.c tlock.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -Wall -Wextra -Wpedantic tlock.c editor.c $(LDFLAGS) -lcrypto $(LDLIBS) -o $@
+SOURCES = tlk.c editor.c
+BUILD_FLAGS = -std=c11 -Wall -Wextra -Wpedantic
+SANITIZE_FLAGS = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
+
+tlk: $(SOURCES) tlk.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(BUILD_FLAGS) $(SOURCES) $(LDFLAGS) -lcrypto $(LDLIBS) -o $@
+
+tlk-sanitize: $(SOURCES) tlk.h
+	clang $(CPPFLAGS) $(CFLAGS) $(BUILD_FLAGS) $(SANITIZE_FLAGS) $(SOURCES) $(LDFLAGS) -lcrypto $(LDLIBS) -o $@
 
 .PHONY: clean
 clean:
-	rm -f tlock
+	rm -f tlk tlk-sanitize
+	rm -rf tlk-sanitize.dSYM
 
 .PHONY: test
-test: tlock
-	python3 tests/cli.py
+test: tlk
+	TLK_TEST_BINARY=./$< python3 tests/cli.py
+
+.PHONY: test-sanitize
+test-sanitize: tlk-sanitize
+	ASAN_OPTIONS=abort_on_error=1 UBSAN_OPTIONS=abort_on_error=1 \
+		TLK_TEST_BINARY=./$< python3 tests/cli.py
 
 PREFIX ?= /usr/local
 .PHONY: install
-install: tlock
-	install -d "$(DESTDIR)$(PREFIX)/bin"
-	install -m 0755 tlock "$(DESTDIR)$(PREFIX)/bin/tlock"
+install: tlk LICENSE
+	install -d "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/share/licenses/tlk"
+	install -m 0644 LICENSE "$(DESTDIR)$(PREFIX)/share/licenses/tlk/LICENSE"
+	install -m 0755 tlk "$(DESTDIR)$(PREFIX)/bin/tlk"

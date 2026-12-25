@@ -1,0 +1,26 @@
+#compdef tlk
+
+if (( CURRENT == 2 )); then
+    local -a commands=(
+        'lock:encrypt a file'
+        'view:print the contents of a locked file'
+        'edit:edit a locked file'
+        'unlock:restore the plaintext'
+        'status:check the file header without a passphrase'
+        'verify:authenticate a file without printing its contents'
+        'passwd:change the passphrase'
+        '--help:show help'
+        '--version:show the version'
+    )
+    _describe 'command' commands
+elif [[ $words[2] == (lock|view|edit|unlock|status|verify|passwd) ]]; then
+    if [[ $words[CURRENT-1] == -- ]]; then
+        _files
+    else
+        local -a options=('(- *)--help[show help]')
+        if [[ $words[2] == lock ]]; then
+            options+=('--keep-original[create a separate encrypted copy]')
+        fi
+        _arguments "$options[@]" '1:command:' '2:file:_files'
+    fi
+fi

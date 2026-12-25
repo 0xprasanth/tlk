@@ -161,6 +161,9 @@ that another process changed the original, tlk discards your edits.
 
 ## Security and limits
 
+Read the [threat model](docs/threat-model.md) for what a locked file
+protects and what can remain on disk after an interruption.
+
 - **Visible data.** The filename and content length remain visible. Backups,
   snapshots, and programs with the original file open can retain readable text.
 - **Plaintext exposure.** Use a trusted computer, terminal, editor, and temporary directory.
@@ -194,7 +197,7 @@ that another process changed the original, tlk discards your edits.
 3. Before replacing the original, tlk checks whether the file is busy or
    has changed. If the checks pass, it renames the verified file into place.
 
-The [version 1 format](tlk.c) uses a fresh random salt and nonce for each encryption.
+The [version 1 format](docs/file-format.md) uses a fresh random salt and nonce for each encryption.
 
 ```text
 TLOCK | 0x01 | salt (16 bytes) | nonce (12 bytes) | ciphertext | tag (16 bytes)
@@ -205,8 +208,9 @@ are `TLOCK`, even if the rest is plain text.
 
 ## Run the tests
 
-The [CLI tests](tests/cli.py) use a pseudo-terminal to check passphrase prompts,
-round trips, tampered data, failed writes, and conflicting edits.
+The [CLI tests](tests/cli.py) read fixed version 1 files and drive the CLI
+through a pseudo-terminal. They check passphrase prompts, round trips,
+damaged files, failed writes, busy files, and editor cleanup.
 
 ```sh
 make test           # Requires Python 3

@@ -103,11 +103,13 @@ class CliTest(unittest.TestCase):
             return output
 
     def lock(self, secret=SECRET):
+        size = self.source.stat().st_size
         self.cli("lock", self.source, answers=[secret, secret])
         self.assertEqual(list(self.root.iterdir()), [self.source])
         self.assertEqual(stat.S_IMODE(self.source.stat().st_mode), 0o600)
         ciphertext = self.source.read_bytes()
-        self.assertTrue(ciphertext.startswith(b"TLOCK"))
+        self.assertEqual(ciphertext[:6], b"TLOCK\x01")
+        self.assertEqual(len(ciphertext), size + 50)
         return ciphertext
 
     def test_view_and_restore(self):
@@ -142,7 +144,46 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.cli("view", self.source, answers=[SECRET]), b"")
         self.cli("unlock", self.source, answers=[SECRET])
         self.assertEqual(self.source.read_bytes(), b"")
-        self.assertNotEqual(first, self.lock())
+        second = self.lock()
+        self.assertNotEqual(first[6:22], second[6:22])
+        self.assertNotEqual(first[22:34], second[22:34])
+
+    def test_reads_v1_files_from_node_crypto(self):
+        for plaintext, encoded in (
+            (b"", "544c4f434b01000102030405060708090a0b0c0d0e0f101112131415161718191a1b"
+                  "d8be655dbc54f34d360b3a3064a24eb6"),
+            (bytes.fromhex("0001ff0d0ac3a900"),
+             "544c4f434b01202122232425262728292a2b2c2d2e2f303132333435363738393a3b"
+             "607d21bbf536bc01111c9d9023a477681a37cfde2d73eb04"),
+        ):
+            with self.subTest(plaintext=plaintext):
+                ciphertext = bytes.fromhex(encoded)
+                self.source.write_bytes(ciphertext)
+                self.assertEqual(self.cli("view", self.source, answers=[SECRET]), plaintext)
+                self.assertEqual(self.source.read_bytes(), ciphertext)
+                self.cli("unlock", self.source, answers=[SECRET])
+                self.assertEqual(self.source.read_bytes(), plaintext)
+
+    def test_rejects_malformed_v1_files_before_prompt(self):
+        for content in (b"TLOCK\x01" + bytes(43), b"TLOCK\x02" + bytes(44),
+                        b"OTHER\x01" + bytes(44)):
+            with self.subTest(header=content[:6]):
+                self.source.write_bytes(content)
+                for command in ("view", "unlock", "edit"):
+                    self.cli(command, self.source, success=False)
+                    self.assertEqual(self.source.read_bytes(), content)
+
+    def test_rejects_changed_salt_or_nonce(self):
+        ciphertext = self.lock()
+        for field, offset in (("salt", 6), ("nonce", 22)):
+            with self.subTest(field=field):
+                damaged = bytearray(ciphertext)
+                damaged[offset] ^= 1
+                self.source.write_bytes(damaged)
+                for command in ("view", "unlock"):
+                    self.cli(command, self.source, answers=[SECRET], success=False)
+                    self.assertEqual(self.source.read_bytes(), damaged)
+                self.assertEqual(list(self.root.iterdir()), [self.source])
 
     def test_authentication_failure(self):
         ciphertext = self.lock()

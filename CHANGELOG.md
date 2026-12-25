@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+- Document the [threat model](docs/threat-model.md) and the unchanged
+  [version 1 format](docs/file-format.md).
+- Check compatibility with fixed empty and binary files. Test failed
+  writes, busy destinations, editor failures, and cleanup.
+- [Request an independent security review](SECURITY.md#request-for-independent-review).
+
 ## 0.4.0 (unreleased)
 
 - Lock or unlock multiple files with one passphrase. Use `--recursive` for directories.

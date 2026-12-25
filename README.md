@@ -21,7 +21,7 @@ If you have those tools, run this command in a directory without a `tlk` folder.
 git clone --depth 1 --branch v0.1.0 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
 ```
 
-The command above installs the published v0.1.0 release. For the v0.4.0
+The command above installs the published v0.1.0 release. For the v0.5.0
 changes in this checkout, run `sh install.sh` from the repository root.
 The [installer](install.sh) builds tlk, checks that it runs, and installs
 it in `$HOME/.local/bin`. It leaves your shell configuration alone.

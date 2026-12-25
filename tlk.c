@@ -686,7 +686,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        puts("tlk 0.4.0");
+        puts("tlk 0.5.0");
         return 0;
     }
     if (argc < 3)

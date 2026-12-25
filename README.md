@@ -21,7 +21,8 @@ If you have those tools, run this command in a directory without a `tlk` folder.
 git clone --depth 1 --branch v0.1.0 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
 ```
 
-If you already have the source, run `sh install.sh` from the repository root.
+The command above installs the published v0.1.0 release. For the v0.4.0
+changes in this checkout, run `sh install.sh` from the repository root.
 The [installer](install.sh) builds tlk, checks that it runs, and installs
 it in `$HOME/.local/bin`. It leaves your shell configuration alone.
 
@@ -32,7 +33,7 @@ and run it in the current terminal.
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Run `tlk --version` to confirm the installer built `tlk 0.1.0`.
+Run `tlk --version` to check which version you installed.
 Run `tlk --help` for usage. To install elsewhere, use
 an absolute path, such as `PREFIX="$HOME/tools" sh install.sh`.
 
@@ -98,6 +99,49 @@ header, so names like `.env` and `secrets` work too.
 Existing `.tlock` files still work. Run `tlk view notes.txt.tlock` without
 renaming or re-encrypting the file.
 
+## Lock or unlock a batch
+
+Pass several files to share one passphrase prompt. Use `--recursive` to
+include directories. This includes hidden files and subdirectories, so
+choose a directory that contains only files you want to change.
+
+```sh
+tlk lock notes.txt budget.csv
+tlk unlock notes.txt budget.csv
+tlk lock --recursive private/
+tlk unlock --recursive private/
+```
+
+Use `--` before names that start with a dash. Keep `view`, `edit`, and
+`lock --keep-original` to one file each.
+
+Before prompting, tlk checks the paths and file headers. It rejects links,
+special files, and files already in the requested state. It processes files
+in byte order by path, with a fresh salt and nonce for each lock.
+Each replacement is atomic. If one fails, tlk stops and leaves completed
+changes in place. The batch as a whole can be partly locked or unlocked.
+
+### Resume after an interruption
+
+Check the reported path and fix the cause of the failure. Keep the same
+files in the directory. Run the original command with `--resume` and the
+same passphrase. For example, to finish locking the directory, run
+
+```sh
+tlk lock --recursive --resume private/
+```
+
+- `lock --resume` authenticates every locked file before it encrypts any
+  remaining plaintext. It leaves verified files alone.
+- `unlock --resume` skips files without the `TLOCK` prefix and authenticates
+  each remaining file before replacing it. A damaged prefix can look like
+  plaintext. Check your files against a trusted backup if you suspect damage.
+
+tlk rescans the paths on each run. It keeps no journal, so a new file
+can join the batch. A crash can leave a temporary file named `.tlk.`
+followed by six characters. It can contain plaintext. Recursive scans stop
+if they find such a file. Inspect it and move it out of the tree before retrying.
+
 ## Choose an editor
 
 Use a trusted editor that waits until you finish editing. If nano is at
@@ -132,8 +176,12 @@ that another process changed the original, tlk discards your edits.
   writes. tlk rejects symbolic links and files with multiple hard links.
   Replacements have owner-only permissions (`0600`) and a new inode.
   Ownership, timestamps, and extended attributes may change.
-- **Memory.** Allow room for multiple copies of the file in RAM and about
-  128 MiB for key derivation. The format limits plaintext to 64 GiB minus 32 bytes.
+- **Memory.** `lock`, `unlock`, and `view` process file contents in chunks.
+  Allow about 128 MiB for key derivation and space for the list of paths.
+  `edit` still holds file contents in memory. The version 1 format limits
+  each plaintext file to 64 GiB minus 32 bytes.
+- **Disk space.** Replacements need space beside the original for the new file.
+  `view` and `unlock` also need temporary space for a copy of the ciphertext.
 
 ## How in-place encryption works
 

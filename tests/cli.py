@@ -286,7 +286,7 @@ class CliTest(unittest.TestCase):
         result = subprocess.run([BINARY, "--version"], start_new_session=True,
                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, b"tlk 0.1.0\n")
+        self.assertEqual(result.stdout, b"tlk 0.3.0\n")
         self.assertEqual(result.stderr, b"")
 
     def test_version_rejects_extra_arguments(self):

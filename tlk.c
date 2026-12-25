@@ -391,7 +391,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        puts("tlk 0.1.0");
+        puts("tlk 0.3.0");
         return 0;
     }
     if (argc == 4 && !strcmp(argv[1], "lock") && !strcmp(argv[2], "--keep-original"))

@@ -19,6 +19,7 @@ jobs:
         run: |
           export PREFIX="$RUNNER_TEMP/tlk install"
           sh install.sh
+          test "$("$PREFIX/bin/tlk" --version)" = "tlk 0.1.0"
           "$PREFIX/bin/tlk" --help
           cmp LICENSE "$PREFIX/share/licenses/tlk/LICENSE"
           cp "$PREFIX/bin/tlk" "$RUNNER_TEMP/original"

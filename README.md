@@ -18,7 +18,7 @@ You need Git, a C11 compiler, Make, and the OpenSSL development headers.
 If you have those tools, run this command in a directory without a `tlk` folder.
 
 ```sh
-git clone --depth 1 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
+git clone --depth 1 --branch v0.1.0 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
 ```
 
 If you already have the source, run `sh install.sh` from the repository root.
@@ -32,7 +32,8 @@ and run it in the current terminal.
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Run `tlk --help` to check the installation. To install elsewhere, use
+Run `tlk --version` to confirm the installer built `tlk 0.1.0`.
+Run `tlk --help` for usage. To install elsewhere, use
 an absolute path, such as `PREFIX="$HOME/tools" sh install.sh`.
 
 ### Install build dependencies
@@ -167,6 +168,13 @@ make test-sanitize  # Also requires Clang
 The second command builds `tlk-sanitize` and runs the same tests under
 AddressSanitizer and UndefinedBehaviorSanitizer.
 [GitHub Actions](.github/workflows/test.yml) runs both commands on macOS and Linux.
+
+## Project information
+
+See the [changelog](CHANGELOG.md) for released changes and the
+[roadmap](ROADMAP.md) for proposed milestones. Read the
+[contribution guide](CONTRIBUTING.md) to submit a change or the
+[security policy](SECURITY.md) to report a vulnerability.
 
 ## License
 

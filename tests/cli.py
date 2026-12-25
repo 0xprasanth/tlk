@@ -1,6 +1,7 @@
 """Drive the installed terminal interface without putting secrets in argv."""
 
 import errno
+import fcntl
 import os
 from pathlib import Path
 import pty
@@ -219,12 +220,33 @@ class CliTest(unittest.TestCase):
         self.assertEqual(set(self.root.iterdir()), {self.source, self.locked})
 
     def test_failed_writes_preserve_the_original(self):
-        self.cli("lock", self.source, answers=[SECRET, SECRET], success=False, write_limit=8)
-        self.assertEqual(self.source.read_bytes(), self.plaintext)
+        for options in ((), ("--keep-original",)):
+            with self.subTest(options=options):
+                self.cli("lock", *options, self.source, answers=[SECRET, SECRET],
+                         success=False, write_limit=8)
+                self.assertEqual(self.source.read_bytes(), self.plaintext)
+                self.assertEqual(list(self.root.iterdir()), [self.source])
         ciphertext = self.lock()
         self.cli("unlock", self.source, answers=[SECRET], success=False, write_limit=8)
         self.assertEqual(self.source.read_bytes(), ciphertext)
         self.assertEqual(list(self.root.iterdir()), [self.source])
+
+    def test_view_fails_when_stdout_cannot_accept_bytes(self):
+        ciphertext = self.lock()
+        self.cli("view", self.source, answers=[SECRET], success=False, write_limit=0)
+        self.assertEqual(self.source.read_bytes(), ciphertext)
+        self.assertEqual(list(self.root.iterdir()), [self.source])
+
+    def test_unlock_busy_file(self):
+        ciphertext = self.lock()
+        with self.source.open("rb") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.cli("unlock", self.source, answers=[SECRET], success=False,
+                     diagnostic=b"File busy or changed")
+            self.assertEqual(self.source.read_bytes(), ciphertext)
+            self.assertEqual(list(self.root.iterdir()), [self.source])
+        self.cli("unlock", self.source, answers=[SECRET])
+        self.assertEqual(self.source.read_bytes(), self.plaintext)
 
     def test_rejects_links_before_prompt(self):
         link = self.root / "link"
@@ -420,6 +442,27 @@ class CliTest(unittest.TestCase):
     def test_edit_failure_preserves_ciphertext(self):
         ciphertext = self.lock()
         self.edit('printf edited > "$1"\nexit 1\n', success=False)
+        self.assertEqual(self.source.read_bytes(), ciphertext)
+
+    def test_edit_setup_failures(self):
+        ciphertext = self.lock()
+        editor = self.make_editor('printf launched > editor-launched\n')
+        missing = self.root / "missing"
+        for tmpdir, executable, limit, diagnostic in (
+            (missing, editor, None, b"creating editor directory"),
+            (self.root, editor, 8, b"writing editor file"),
+            (self.root, missing, None, b"cannot launch editor"),
+        ):
+            with self.subTest(failure=diagnostic):
+                self.cli("edit", self.source, answers=[SECRET], success=False,
+                         env={"TMPDIR": str(tmpdir), "EDITOR": str(executable)},
+                         write_limit=limit, diagnostic=diagnostic)
+                self.assertEqual(self.source.read_bytes(), ciphertext)
+                self.assertEqual(set(self.root.iterdir()), {self.source, editor})
+
+    def test_edit_missing_workfile(self):
+        ciphertext = self.lock()
+        self.edit('rm "$1"\n', success=False)
         self.assertEqual(self.source.read_bytes(), ciphertext)
 
     def test_edit_refuses_to_overwrite_concurrent_change(self):

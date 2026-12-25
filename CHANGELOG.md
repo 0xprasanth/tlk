@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.1.0 (2026-12-25)
+
+First public release of tlk for macOS and Linux.
+
+- Encrypt a text file in place with `tlk lock` and restore it with `tlk unlock`.
+  Use `--keep-original` to write a separate encrypted copy with a `.tlk` suffix.
+- Read a locked file with `tlk view` or edit a temporary copy with `tlk edit`.
+  The original stays encrypted.
+- Open existing version 1 `TLOCK` files, including files with a `.tlock` suffix.
+- Install from source with `sh install.sh` and check the installed version with
+  `tlk --version`.
+
+Read the [security limits](README.md#security-and-limits) before locking a file.
+There is no recovery key.

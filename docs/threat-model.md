@@ -2,8 +2,8 @@
 
 tlk protects the contents of a locked file if someone copies it without
 your passphrase. It also checks whether the file authenticates under the
-passphrase you enter. This model covers single-file operations on macOS
-and Linux. The [version 1 format](file-format.md) defines the bytes that
+passphrase you enter. This model covers individual files and batches on
+macOS and Linux. The [version 1 format](file-format.md) defines the bytes that
 tlk authenticates.
 
 ## Someone obtains a locked file
@@ -19,6 +19,11 @@ output, the editor, and the unlock destination. Anyone with the passphrase
 can create a valid file. The record gives no proof of authorship or
 freshness. An older valid copy or a different valid file encrypted under
 the same passphrase can pass the same check.
+
+`view` and `unlock` copy the encrypted record into a temporary file while
+authenticating it. They read that snapshot again to produce plaintext.
+Both commands need temporary space for the full encrypted record. If
+the snapshot write fails, neither command releases plaintext.
 
 ## Where plaintext can remain
 
@@ -60,3 +65,15 @@ file becomes visible. Check the destination before retrying. tlk does
 not sync the parent directory, so it cannot promise that a replacement
 will survive power loss. See the [Linux fsync manual](https://man7.org/linux/man-pages/man2/fsync.2.html).
 Keep a protected backup.
+
+## Partial batches
+
+Each file has its own authenticated record. A batch has no shared record
+of its membership, order, or completion. If one file fails, earlier
+replacements remain in place. [Resuming a batch](../README.md#resume-after-an-interruption)
+rescans the paths, so new files can enter the batch.
+
+`lock --resume` authenticates existing locked files before it locks the
+rest. `unlock --resume` skips files without the `TLOCK` signature. Those
+files can include damaged ciphertext. Compare the result with a trusted
+backup if the files or directory contents may have changed.

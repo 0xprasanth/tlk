@@ -27,7 +27,8 @@ Start with the [threat model](docs/threat-model.md) and the
 - Compare the documented format and authentication rules with [tlk.c](tlk.c).
   Check when plaintext becomes available to each command.
 - Review terminal restoration, temporary file permissions, and the checks
-  before replacement. Include failures during writes and interruptions.
+  before replacement. Include incomplete ciphertext snapshots, interrupted
+  batches, and the handling of skipped files during `--resume`.
 - Check how [editor.c](editor.c) handles temporary plaintext when the
   editor fails or changes the working file.
 

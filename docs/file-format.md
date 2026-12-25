@@ -40,7 +40,8 @@ in chunks. Readers must authenticate the record before releasing plaintext.
 `lock` reserves the five-byte signature even in ordinary text.
 `view`, `edit`, and `unlock` reject a short record, a different signature,
 or an unknown version before asking for a passphrase. A valid header alone
-does not establish authenticity.
+does not establish authenticity. [Batch recovery](threat-model.md#partial-batches)
+uses the signature to decide which files to skip or authenticate.
 
 ## Compatibility examples
 

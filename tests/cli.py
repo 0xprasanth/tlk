@@ -32,12 +32,12 @@ class CliTest(unittest.TestCase):
         self.source.chmod(0o644)
 
     def cli(self, *args, answers=(), success=True, env=None, write_limit=None,
-            diagnostic=None, interrupt_after=None):
+            diagnostic=None, interrupt_after=None, readonly_stdout=False):
         child_env = os.environ.copy()
         child_env.pop("EDITOR", None)
         child_env.pop("VISUAL", None)
         child_env.update(env or {})
-        with tempfile.TemporaryFile() as stdout:
+        with (open(os.devnull, "rb") if readonly_stdout else tempfile.TemporaryFile()) as stdout:
             pid, terminal = pty.fork()
             if pid == 0:
                 try:
@@ -220,20 +220,28 @@ class CliTest(unittest.TestCase):
         self.assertEqual(set(self.root.iterdir()), {self.source, self.locked})
 
     def test_failed_writes_preserve_the_original(self):
+        record_size = len(self.plaintext) + 50
         for options in ((), ("--keep-original",)):
-            with self.subTest(options=options):
-                self.cli("lock", *options, self.source, answers=[SECRET, SECRET],
-                         success=False, write_limit=8)
-                self.assertEqual(self.source.read_bytes(), self.plaintext)
-                self.assertEqual(list(self.root.iterdir()), [self.source])
+            for limit in (8, record_size - 1):
+                with self.subTest(options=options, limit=limit):
+                    self.cli("lock", *options, self.source, answers=[SECRET, SECRET],
+                             success=False, write_limit=limit)
+                    self.assertEqual(self.source.read_bytes(), self.plaintext)
+                    self.assertEqual(list(self.root.iterdir()), [self.source])
+
+    def test_incomplete_ciphertext_snapshot_releases_no_plaintext(self):
         ciphertext = self.lock()
-        self.cli("unlock", self.source, answers=[SECRET], success=False, write_limit=8)
-        self.assertEqual(self.source.read_bytes(), ciphertext)
-        self.assertEqual(list(self.root.iterdir()), [self.source])
+        for command in ("view", "unlock"):
+            with self.subTest(command=command):
+                self.cli(command, self.source, answers=[SECRET], success=False,
+                         write_limit=len(ciphertext) - 1)
+                self.assertEqual(self.source.read_bytes(), ciphertext)
+                self.assertEqual(list(self.root.iterdir()), [self.source])
 
     def test_view_fails_when_stdout_cannot_accept_bytes(self):
         ciphertext = self.lock()
-        self.cli("view", self.source, answers=[SECRET], success=False, write_limit=0)
+        self.cli("view", self.source, answers=[SECRET], success=False,
+                 readonly_stdout=True, diagnostic=b"stdout")
         self.assertEqual(self.source.read_bytes(), ciphertext)
         self.assertEqual(list(self.root.iterdir()), [self.source])
 

@@ -39,6 +39,7 @@ static const char usage[] =
     "       tlk view FILE                  Print plaintext to stdout\n"
     "       tlk edit FILE                  Edit and re-encrypt in place\n"
     "       tlk unlock FILE                Restore plaintext in place\n"
+    "       tlk --version                  Print version\n"
     "Enter a passphrase of 1 to 128 bytes at the terminal.\n";
 
 volatile sig_atomic_t interrupted;
@@ -387,6 +388,10 @@ int main(int argc, char **argv)
     enum command cmd;
     if (argc == 2 && !strcmp(argv[1], "--help")) {
         fputs(usage, stdout);
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--version")) {
+        puts("tlk 0.1.0");
         return 0;
     }
     if (argc == 4 && !strcmp(argv[1], "lock") && !strcmp(argv[2], "--keep-original"))

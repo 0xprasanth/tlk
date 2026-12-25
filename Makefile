@@ -1,4 +1,5 @@
 CFLAGS ?= -O2
+LIBCRYPTO ?= -lcrypto
 OPENSSL_PREFIX ?= $(firstword $(wildcard /opt/homebrew/opt/openssl /usr/local/opt/openssl))
 ifneq ($(OPENSSL_PREFIX),)
 CPPFLAGS += -I$(OPENSSL_PREFIX)/include
@@ -10,10 +11,10 @@ BUILD_FLAGS = -std=c11 -Wall -Wextra -Wpedantic
 SANITIZE_FLAGS = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
 
 tlk: $(SOURCES) tlk.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(BUILD_FLAGS) $(SOURCES) $(LDFLAGS) -lcrypto $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(BUILD_FLAGS) $(SOURCES) $(LDFLAGS) $(LIBCRYPTO) $(LDLIBS) -o $@
 
 tlk-sanitize: $(SOURCES) tlk.h
-	clang $(CPPFLAGS) $(CFLAGS) $(BUILD_FLAGS) $(SANITIZE_FLAGS) $(SOURCES) $(LDFLAGS) -lcrypto $(LDLIBS) -o $@
+	clang $(CPPFLAGS) $(CFLAGS) $(BUILD_FLAGS) $(SANITIZE_FLAGS) $(SOURCES) $(LDFLAGS) $(LIBCRYPTO) $(LDLIBS) -o $@
 
 .PHONY: clean
 clean:

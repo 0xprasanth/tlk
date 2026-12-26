@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## [0.5.0](https://github.com/0xprasanth/tlk/releases/tag/v0.5.0) (2026-12-26)
+
+This release includes the 0.2.0 through 0.4.0 milestones. Existing version 1
+files need no conversion. Independent security review remains open.
+
+### Compatibility and failure handling
 
 - Document the [threat model](docs/threat-model.md) and the unchanged
   [version 1 format](docs/file-format.md).
@@ -8,20 +13,20 @@
   writes, busy destinations, editor failures, and cleanup.
 - [Request an independent security review](SECURITY.md#request-for-independent-review).
 
-## 0.4.0 (unreleased)
+### Batch operations (0.4.0 milestone)
 
 - Lock or unlock multiple files with one passphrase. Use `--recursive` for directories.
 - [Resume a partial batch](README.md#resume-after-an-interruption) with `--resume`.
 - Process large files in chunks with `lock`, `unlock`, and `view`. The version 1 format stays compatible.
 
-## 0.3.0 (unreleased)
+### Distribution (0.3.0 milestone)
 
 - Build macOS and Linux archives for arm64 and x86_64 on version tags.
 - Verify executables, archives, and SHA-256 checksums with signed GitHub attestations.
 - Install through the repository's Homebrew tap. See the
   [installation and removal instructions](README.md#install).
 
-## 0.2.0 (unreleased)
+### CLI commands (0.2.0 milestone)
 
 - Check a file's header with `tlk status` without entering a passphrase.
 - Authenticate a file with `tlk verify` without printing the contents.

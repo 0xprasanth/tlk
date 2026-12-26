@@ -11,7 +11,7 @@ Never send real passphrases, keys, or personal files.
 
 ## Scope
 
-The first release is v0.1.0. For a development build, include the commit ID
+For a development build, include the commit ID
 from `git rev-parse HEAD` in your report.
 
 Read the [security limits](README.md#security-and-limits) before use.

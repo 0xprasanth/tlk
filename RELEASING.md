@@ -2,8 +2,7 @@
 
 ## Verify and install a release
 
-Use a published tag that includes binary archives. The example assumes
-v0.3.0 has shipped. You need the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify),
+Use a published tag that includes binary archives. You need the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify),
 `shasum`, and `tar`. On Linux, install the OpenSSL 3 runtime
 with `libcrypto.so.3`. The macOS binaries include OpenSSL 3.
 
@@ -23,7 +22,7 @@ the signature, tag, workflow identity, or checksum fails verification.
 ```bash
 (
   set -euo pipefail
-  tag=v0.3.0
+  tag=v0.5.0
   target=macos-arm64
   repo=0xprasanth/tlk
   archive="tlk-${tag#v}-$target.tar.gz"
@@ -55,7 +54,7 @@ See [shell setup](README.md#enable-shell-completions) and
    `.github/workflows/test.yml`. Update the changelog and installation
    examples. Leave the tap on the last published release.
 2. Run `make test` and `make test-sanitize`. To rehearse packaging, run
-   `scripts/package.sh "$(mktemp -d)/dist" v0.3.0` with the intended tag.
+   `scripts/package.sh "$(mktemp -d)/dist" v0.5.0` with the intended tag.
    On macOS, install `openssl@3` first.
 3. Merge after the CLI and package jobs pass. Tag the reviewed commit
    with `vMAJOR.MINOR.PATCH`. Pushing the tag publishes a public release.

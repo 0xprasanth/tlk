@@ -12,12 +12,14 @@ byte against the original text or your saved edits.
 > **There is no recovery key.** Use a long, unique passphrase and keep a
 > protected backup. Locking a file does not securely erase earlier copies.
 
+Independent security review is pending. Read the [threat model](docs/threat-model.md)
+and [review request](SECURITY.md#request-for-independent-review).
+
 ## Install
 
 ### Homebrew
 
-Once the [formula](Formula/tlk.rb) lands on the default branch, use this
-repository as a tap. The formula currently builds v0.1.0 from source.
+The [Homebrew formula](Formula/tlk.rb) builds tlk from source.
 
 ```sh
 brew tap 0xprasanth/tlk https://github.com/0xprasanth/tlk.git
@@ -27,24 +29,22 @@ tlk --version
 
 ### Signed binaries
 
-Starting with v0.3.0, the [release workflow](.github/workflows/release.yml)
-packages macOS and Linux binaries for arm64 and x86_64. See
+[GitHub Releases](https://github.com/0xprasanth/tlk/releases/latest) provides
+macOS and Linux binaries for arm64 and x86_64. See
 [Verify and install a release](RELEASING.md#verify-and-install-a-release)
-for the download, signature, and SHA-256 checks. The first binary release
-is still pending.
+for the download, signature, and SHA-256 checks.
 
 ### Build from source
 
 You need Git, a C11 compiler, Make, and the OpenSSL development headers.
-To install the published v0.1.0 release, run this command in a directory
+To install the published v0.5.0 release, run this command in a directory
 without a `tlk` folder.
 
 ```sh
-git clone --depth 1 --branch v0.1.0 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
+git clone --depth 1 --branch v0.5.0 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
 ```
 
-The command above installs the published v0.1.0 release. For the v0.5.0
-changes in this checkout, run `sh install.sh` from the repository root.
+To build the current checkout, run `sh install.sh` from the repository root.
 The [installer](install.sh) builds tlk, checks that it runs, and installs
 it in `$HOME/.local/bin`. It leaves your shell configuration alone.
 

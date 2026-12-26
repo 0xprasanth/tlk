@@ -14,6 +14,27 @@ byte against the original text or your saved edits.
 
 ## Install
 
+### Homebrew
+
+Once the [formula](Formula/tlk.rb) lands on the default branch, use this
+repository as a tap. The formula currently builds v0.1.0 from source.
+
+```sh
+brew tap 0xprasanth/tlk https://github.com/0xprasanth/tlk.git
+brew install 0xprasanth/tlk/tlk
+tlk --version
+```
+
+### Signed binaries
+
+Starting with v0.3.0, the [release workflow](.github/workflows/release.yml)
+packages macOS and Linux binaries for arm64 and x86_64. See
+[Verify and install a release](RELEASING.md#verify-and-install-a-release)
+for the download, signature, and SHA-256 checks. The first binary release
+is still pending.
+
+### Build from source
+
 You need Git, a C11 compiler, Make, and the OpenSSL development headers.
 To install the published v0.1.0 release, run this command in a directory
 without a `tlk` folder.
@@ -22,8 +43,8 @@ without a `tlk` folder.
 git clone --depth 1 --branch v0.1.0 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
 ```
 
-For the unreleased v0.2.0 commands and shell completions, run `sh install.sh`
-from the root of this checkout.
+To build v0.3.0 with the new commands and shell completions, run
+`sh install.sh` from the root of this checkout.
 The [installer](install.sh) builds tlk, checks that it runs, and installs
 it in `$HOME/.local/bin`. It leaves your shell configuration alone.
 
@@ -54,6 +75,29 @@ sudo apt-get install git build-essential libssl-dev
 
 For a custom OpenSSL installation, run `OPENSSL_PREFIX=/path/to/openssl sh install.sh`.
 To build without installing, run `make` and use `./tlk` in the examples below.
+
+## Uninstall
+
+Keep a way to run tlk if you still have locked files. Uninstalling tlk
+leaves those files encrypted.
+
+For Homebrew, run `brew uninstall 0xprasanth/tlk/tlk`. To remove the tap
+too, run `brew untap 0xprasanth/tlk`.
+
+For the installer or a binary archive, remove only the files below.
+If you chose a custom prefix, replace `$HOME/.local` with that path.
+For `make install`, the default prefix is `/usr/local`.
+
+```sh
+prefix="$HOME/.local"
+rm -f "$prefix/bin/tlk" \
+  "$prefix/share/licenses/tlk/LICENSE" \
+  "$prefix/share/licenses/tlk/LICENSE-OpenSSL" \
+  "$prefix/share/bash-completion/completions/tlk" \
+  "$prefix/share/zsh/site-functions/_tlk"
+```
+
+Remove any tlk completion lines you added to your shell configuration.
 
 ## Lock and read a sample note
 

@@ -19,7 +19,7 @@ jobs:
         run: |
           export PREFIX="$RUNNER_TEMP/tlk install"
           sh install.sh
-          test "$("$PREFIX/bin/tlk" --version)" = "tlk 0.2.0"
+          test "$("$PREFIX/bin/tlk" --version)" = "tlk 0.3.0"
           "$PREFIX/bin/tlk" --help
           cmp LICENSE "$PREFIX/share/licenses/tlk/LICENSE"
           cmp completions/tlk.bash "$PREFIX/share/bash-completion/completions/tlk"

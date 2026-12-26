@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- Build macOS and Linux archives for arm64 and x86_64 on version tags.
+- Verify executables, archives, and SHA-256 checksums with signed GitHub attestations.
+- Install through the repository's Homebrew tap. See the
+  [installation and removal instructions](README.md#install).
+
 ## 0.2.0 (unreleased)
 
 - Check a file's header with `tlk status` without entering a passphrase.

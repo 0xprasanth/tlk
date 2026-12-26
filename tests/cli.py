@@ -371,7 +371,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.cli("view", "--", "--help.tlk", answers=[SECRET]), self.plaintext)
 
     def test_version(self):
-        self.assertEqual(self.noninteractive("--version").stdout, b"tlk 0.2.0\n")
+        self.assertEqual(self.noninteractive("--version").stdout, b"tlk 0.3.0\n")
 
     def test_version_rejects_extra_arguments(self):
         result = self.noninteractive("--version", "extra", code=2)

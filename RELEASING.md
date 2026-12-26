@@ -50,7 +50,7 @@ See [shell setup](README.md#enable-shell-completions) and
 
 ## Publish a release
 
-1. Update the version in `tlk.c`, `tests/cli.py`, and
+1. Update the version in `src/tlk.c`, `tests/cli.py`, and
    `.github/workflows/test.yml`. Update the changelog and installation
    examples. Leave the tap on the last published release.
 2. Run `make test` and `make test-sanitize`. To rehearse packaging, run

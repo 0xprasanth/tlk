@@ -751,7 +751,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        puts("tlk 0.5.0");
+        puts("tlk 1.0.0-rc.1");
         return 0;
     }
     const struct command_info *info = NULL;

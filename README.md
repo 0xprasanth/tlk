@@ -12,10 +12,14 @@ byte against the original text or your saved edits.
 > **There is no recovery key.** Use a long, unique passphrase and keep a
 > protected backup. Locking a file does not securely erase earlier copies.
 
-Independent security review is pending. Read the [threat model](docs/threat-model.md)
+This checkout builds **v1.0.0-rc.1**. The [1.x compatibility policy](docs/compatibility.md)
+covers files and scripts. Independent security review is pending. Read the [threat model](docs/threat-model.md)
 and [review request](SECURITY.md#request-for-independent-review).
 
 ## Install
+
+The downloads and Homebrew formula below install v0.5.0. To try the
+candidate, run `make` in this checkout and use `./tlk`.
 
 ### Homebrew
 

@@ -21,10 +21,10 @@ stage=$(mktemp -d "$bin_dir/.tlk-install.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 
-mkdir -p "$stage/source/completions"
+mkdir -p "$stage/source/completions" "$stage/source/src"
 cp "$source_dir/completions/tlk.bash" "$source_dir/completions/_tlk" "$stage/source/completions"
-cp "$source_dir/Makefile" "$source_dir/tlk.c" "$source_dir/editor.c" \
-    "$source_dir/tlk.h" "$source_dir/LICENSE" "$stage/source"
+cp "$source_dir/Makefile" "$source_dir/LICENSE" "$stage/source"
+cp "$source_dir/src/tlk.c" "$source_dir/src/editor.c" "$source_dir/src/tlk.h" "$stage/source/src"
 
 if ! (
     cd "$stage/source" && make -B install DESTDIR= PREFIX=..

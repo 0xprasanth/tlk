@@ -6,14 +6,14 @@ CPPFLAGS += -I$(OPENSSL_PREFIX)/include
 LDFLAGS += -L$(OPENSSL_PREFIX)/lib
 endif
 
-SOURCES = tlk.c editor.c
+SOURCES = src/tlk.c src/editor.c
 BUILD_FLAGS = -std=c11 -Wall -Wextra -Wpedantic
 SANITIZE_FLAGS = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
 
-tlk: $(SOURCES) tlk.h
+tlk: $(SOURCES) src/tlk.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(BUILD_FLAGS) $(SOURCES) $(LDFLAGS) $(LIBCRYPTO) $(LDLIBS) -o $@
 
-tlk-sanitize: $(SOURCES) tlk.h
+tlk-sanitize: $(SOURCES) src/tlk.h
 	clang $(CPPFLAGS) $(CFLAGS) $(BUILD_FLAGS) $(SANITIZE_FLAGS) $(SOURCES) $(LDFLAGS) $(LIBCRYPTO) $(LDLIBS) -o $@
 
 .PHONY: clean

@@ -32,7 +32,8 @@ class CliTest(unittest.TestCase):
         self.source.write_bytes(self.plaintext)
         self.source.chmod(0o644)
 
-    def cli(self, *args, answers=(), success=True, env=None, write_limit=None, diagnostic=None):
+    def cli(self, *args, answers=(), success=True, env=None, write_limit=None,
+            diagnostic=None, interrupt_after=None):
         child_env = os.environ.copy()
         child_env.pop("EDITOR", None)
         child_env.pop("VISUAL", None)
@@ -79,6 +80,9 @@ class CliTest(unittest.TestCase):
                     if not chunk:
                         break
                     transcript += chunk
+                    if interrupt_after and interrupt_after in transcript:
+                        os.kill(pid, signal.SIGINT)
+                        interrupt_after = None
                 done, status = os.waitpid(pid, 0)
                 self.assertTrue(termios.tcgetattr(terminal)[3] & termios.ECHO)
             finally:
@@ -254,6 +258,122 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), self.plaintext)
         self.assertEqual(set(self.root.iterdir()), {self.source, link})
 
+    def test_overlapping_paths_and_stale_stages_stop_before_prompt(self):
+        self.cli("lock", "--recursive", ".", self.source, success=False)
+        stage = self.root / ".tlk.abcdef"
+        stage.write_bytes(b"partial")
+        self.cli("lock", "--recursive", "--resume", ".", success=False)
+        self.assertEqual(stage.read_bytes(), b"partial")
+        self.assertEqual(self.source.read_bytes(), self.plaintext)
+
+    def test_resume_after_interrupt_between_files(self):
+        last = self.root / "z-last"
+        last.write_bytes(b"second")
+        args = (self.source, last)
+        self.cli("lock", *args, answers=[SECRET, SECRET], success=False,
+                 interrupt_after=b"Locked ", diagnostic=b"Interrupted.")
+        first = self.source.read_bytes()
+        self.assertEqual(last.read_bytes(), b"second")
+        self.cli("lock", "--resume", *args, answers=[SECRET, SECRET])
+        self.assertEqual(self.source.read_bytes(), first)
+        self.cli("lock", "--resume", *args, answers=[SECRET])
+        self.cli("unlock", *args, answers=[SECRET])
+        self.cli("unlock", "--resume", *args)
+        self.assertEqual(self.source.read_bytes(), self.plaintext)
+        self.assertEqual(last.read_bytes(), b"second")
+        self.assertEqual(set(self.root.iterdir()), set(args))
+
+    def test_batch_preflights_every_target_before_prompt(self):
+        invalid = self.root / "z-invalid"
+        invalid.mkdir()
+        plain = invalid / "plain"
+        plain.write_bytes(b"plaintext")
+        reserved = invalid / "reserved"
+        reserved.write_bytes(b"TLOCK")
+        link_target = self.root / "link-target"
+        link_target.write_bytes(b"link target")
+        symlink = invalid / "symlink"
+        symlink.symlink_to(link_target)
+        hardlink = invalid / "hardlink"
+        os.link(link_target, hardlink)
+        fifo = invalid / "fifo"
+        os.mkfifo(fifo)
+        bad_paths = (symlink, hardlink, fifo, invalid / "missing")
+
+        for path in (*bad_paths, reserved, invalid):
+            with self.subTest(command="lock", path=path.name):
+                self.cli("lock", self.source, path, success=False)
+                self.assertEqual(self.source.read_bytes(), self.plaintext)
+        self.cli("lock", "--recursive", self.source, invalid, success=False)
+        self.assertEqual(self.source.read_bytes(), self.plaintext)
+
+        self.cli("lock", self.source, answers=[SECRET, SECRET])
+        ciphertext = self.source.read_bytes()
+        for path in (*bad_paths, plain, reserved, invalid):
+            with self.subTest(command="unlock", path=path.name):
+                self.cli("unlock", self.source, path, success=False)
+                self.assertEqual(self.source.read_bytes(), ciphertext)
+
+    def test_batch_recurses_into_hidden_and_nested_directories(self):
+        tree = self.root / "tree"
+        files = {
+            tree / ".hidden" / "note": b"hidden",
+            tree / "nested" / "deep" / "note": b"nested",
+            self.root / "-note": b"explicit",
+        }
+        for path, content in files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        args = ("--recursive", "--", "-note", "tree")
+        self.cli("lock", *args, answers=[SECRET, SECRET])
+        for path, content in files.items():
+            self.assertEqual(self.cli("view", path, answers=[SECRET]), content)
+        self.cli("unlock", *args, answers=[SECRET])
+        for path, content in files.items():
+            self.assertEqual(path.read_bytes(), content)
+        self.assertEqual(self.source.read_bytes(), self.plaintext)
+
+    def test_batch_stops_at_first_failure_and_can_resume(self):
+        first, middle, last = (self.root / name for name in ("B-first", "a-middle", "z-last"))
+        contents = (b"first", b"middle" * 2048, b"last")
+        for path, content in zip((first, middle, last), contents):
+            path.write_bytes(content)
+        args = (last, middle, first)
+
+        self.cli("lock", *args, answers=[SECRET, SECRET], success=False, write_limit=4096)
+        first_ciphertext = first.read_bytes()
+        self.assertEqual(self.cli("view", first, answers=[SECRET]), contents[0])
+        self.assertEqual(middle.read_bytes(), contents[1])
+        self.assertEqual(last.read_bytes(), contents[2])
+        self.cli("lock", *args, success=False)
+        self.cli("lock", "--resume", *args, answers=[SECRET, SECRET])
+        self.assertEqual(first.read_bytes(), first_ciphertext)
+
+        middle_ciphertext = middle.read_bytes()
+        last_ciphertext = last.read_bytes()
+        self.cli("unlock", *args, answers=[SECRET], success=False, write_limit=4096)
+        self.assertEqual(first.read_bytes(), contents[0])
+        self.assertEqual(middle.read_bytes(), middle_ciphertext)
+        self.assertEqual(last.read_bytes(), last_ciphertext)
+        self.cli("unlock", *args, success=False)
+        self.cli("unlock", "--resume", *args, answers=[SECRET])
+        for path, content in zip((first, middle, last), contents):
+            self.assertEqual(path.read_bytes(), content)
+        self.assertEqual(set(self.root.iterdir()), {self.source, first, middle, last})
+
+    def test_lock_resume_authenticates_completed_targets_before_changes(self):
+        ciphertext = self.lock()
+        pending = self.root / "a-pending"
+        pending.write_bytes(b"pending")
+        tampered = ciphertext[:-1] + bytes([ciphertext[-1] ^ 1])
+        for data, secret in ((ciphertext, b"wrong"), (tampered, SECRET)):
+            with self.subTest(tampered=data == tampered):
+                self.source.write_bytes(data)
+                self.cli("lock", "--resume", self.source, pending, answers=[secret, secret],
+                         success=False)
+                self.assertEqual(pending.read_bytes(), b"pending")
+                self.assertEqual(self.source.read_bytes(), data)
+
     def make_editor(self, script):
         editor = self.root / "test editor"
         editor.write_text("#!/bin/sh\nset -eu\n" + script)
@@ -342,6 +462,16 @@ class CliTest(unittest.TestCase):
         self.cli("unlock", self.source, answers=[secret])
         self.assertEqual(self.source.read_bytes(), expected)
 
+    def test_tampered_large_file_releases_no_plaintext(self):
+        self.source.write_bytes(bytes(range(256)) * 8193)
+        ciphertext = self.lock()
+        tampered = ciphertext[:-1] + bytes([ciphertext[-1] ^ 1])
+        self.source.write_bytes(tampered)
+        self.cli("view", self.source, answers=[SECRET], success=False)
+        self.cli("unlock", self.source, answers=[SECRET], success=False)
+        self.assertEqual(self.source.read_bytes(), tampered)
+        self.assertEqual(list(self.root.iterdir()), [self.source])
+
     def noninteractive(self, *args, code=0):
         result = subprocess.run([BINARY, *args], start_new_session=True,
                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
@@ -359,7 +489,10 @@ class CliTest(unittest.TestCase):
             self.assertIn(command.encode(), help_text)
             self.assertIn(command.encode(), self.noninteractive(command, "--help").stdout)
             self.noninteractive(command, code=2)
-            self.noninteractive(command, self.source, "extra", code=2)
+            if command not in ("lock", "unlock"):
+                self.noninteractive(command, self.source, "extra", code=2)
+            else:
+                self.assertIn(b"--resume", self.noninteractive(command, "--help").stdout)
         self.noninteractive("unknown", self.source, code=2)
         self.noninteractive("lock", "--keep-original", code=2)
         self.noninteractive("verify", "--keep-original", code=2)
@@ -371,7 +504,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.cli("view", "--", "--help.tlk", answers=[SECRET]), self.plaintext)
 
     def test_version(self):
-        self.assertEqual(self.noninteractive("--version").stdout, b"tlk 0.3.0\n")
+        self.assertEqual(self.noninteractive("--version").stdout, b"tlk 0.4.0\n")
 
     def test_version_rejects_extra_arguments(self):
         result = self.noninteractive("--version", "extra", code=2)

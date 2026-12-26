@@ -19,13 +19,17 @@ and Linux packages and publishes SHA-256 checksums. See the
 [Homebrew formula](Formula/tlk.rb), [verification steps](RELEASING.md),
 and [uninstall instructions](README.md#uninstall).
 
+## v0.4.0 (unreleased)
+
+[Lock or unlock a batch](README.md#lock-or-unlock-a-batch) with one passphrase.
+Use `--recursive` for directories and `--resume` after an interruption.
+
 ## Proposed milestones
 
 The versions below describe priorities. Scope and release dates can change.
 
 | Version | Goal | Proposed work |
 | --- | --- | --- |
-| v0.4.0 | Handle more files | Support batches, directories, and large files. Define how to resume after an interruption before enabling bulk changes. |
 | v0.5.0 | Test failure scenarios | Document the threat model and file format. Expand compatibility and fault injection tests. Seek an independent security review. |
 | v1.0.0 | Stabilize the CLI and file format | Publish compatibility guarantees, verify upgrades, and resolve security review findings. |
 

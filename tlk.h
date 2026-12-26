@@ -13,7 +13,7 @@ struct bytes {
 
 extern volatile sig_atomic_t interrupted;
 
-bool load_at(int dir, const char *path, struct bytes *file, struct stat *snapshot);
+bool load_at(int dir, const char *path, struct bytes *file);
 bool write_all(int fd, const unsigned char *data, size_t len);
 bool edit(const struct bytes *plain, struct bytes *edited);
 

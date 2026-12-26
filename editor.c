@@ -157,7 +157,7 @@ bool edit(const struct bytes *plain, struct bytes *edited)
             path[len] = '/';
             memcpy(path + len + 1, name, sizeof name);
             ok = written && run_editor(editor, path) && !interrupted &&
-                 load_at(dir, name, edited, NULL);
+                 load_at(dir, name, edited);
             path[len] = '\0';
         }
         if (unlinkat(dir, name, 0) < 0 && errno != ENOENT) {

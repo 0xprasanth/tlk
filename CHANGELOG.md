@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+- Lock or unlock multiple files with one passphrase. Use `--recursive` for directories.
+- [Resume a partial batch](README.md#resume-after-an-interruption) with `--resume`.
+- Process large files in chunks with `lock`, `unlock`, and `view`. The version 1 format stays compatible.
+
 ## 0.3.0 (unreleased)
 
 - Build macOS and Linux archives for arm64 and x86_64 on version tags.

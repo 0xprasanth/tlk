@@ -46,7 +46,7 @@ binary directly, repeat the verification command in the download directory
 with `"$HOME/.local/bin/tlk"` in place of `SHA256SUMS`. Apple Developer ID
 signing and notarization are outside this workflow.
 
-See [shell setup](README.md#build-from-source) and
+See [shell setup](README.md#enable-shell-completions) and
 [removal instructions](README.md#uninstall).
 
 ## Publish a release

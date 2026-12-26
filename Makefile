@@ -32,7 +32,10 @@ test-sanitize: tlk-sanitize
 
 PREFIX ?= /usr/local
 .PHONY: install
-install: tlk LICENSE
+install: tlk LICENSE completions/tlk.bash completions/_tlk
 	install -d "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/share/licenses/tlk"
+	install -d "$(DESTDIR)$(PREFIX)/share/bash-completion/completions" "$(DESTDIR)$(PREFIX)/share/zsh/site-functions"
+	install -m 0644 completions/tlk.bash "$(DESTDIR)$(PREFIX)/share/bash-completion/completions/tlk"
+	install -m 0644 completions/_tlk "$(DESTDIR)$(PREFIX)/share/zsh/site-functions/_tlk"
 	install -m 0644 LICENSE "$(DESTDIR)$(PREFIX)/share/licenses/tlk/LICENSE"
 	install -m 0755 tlk "$(DESTDIR)$(PREFIX)/bin/tlk"

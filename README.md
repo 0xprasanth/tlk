@@ -4,7 +4,7 @@ tlk encrypts text files in place on macOS and Linux. It keeps the filename
 and extension, so `notes.txt` stays `notes.txt`. Use `tlk view` to read the
 note or `tlk edit` to change it without unlocking the original.
 
-The CLI is written in C and uses OpenSSL. Before `lock` or `edit` replaces
+The CLI is written in C and uses OpenSSL. Before `lock`, `edit`, or `passwd` replaces
 a file, tlk reads back the encrypted copy, decrypts it, and checks every
 byte against the original text or your saved edits.
 
@@ -43,7 +43,7 @@ without a `tlk` folder.
 git clone --depth 1 --branch v0.1.0 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
 ```
 
-To build the unreleased v0.3.0, run
+To build v0.3.0 with the new commands and shell completions, run
 `sh install.sh` from the root of this checkout.
 The [installer](install.sh) builds tlk, checks that it runs, and installs
 it in `$HOME/.local/bin`. It leaves your shell configuration alone.
@@ -92,8 +92,12 @@ For `make install`, the default prefix is `/usr/local`.
 prefix="$HOME/.local"
 rm -f "$prefix/bin/tlk" \
   "$prefix/share/licenses/tlk/LICENSE" \
-  "$prefix/share/licenses/tlk/LICENSE-OpenSSL"
+  "$prefix/share/licenses/tlk/LICENSE-OpenSSL" \
+  "$prefix/share/bash-completion/completions/tlk" \
+  "$prefix/share/zsh/site-functions/_tlk"
 ```
+
+Remove any tlk completion lines you added to your shell configuration.
 
 ## Lock and read a sample note
 
@@ -122,23 +126,57 @@ tlk unlock "$demo/notes.txt"
 
 ## Commands
 
-When you run `view`, `edit`, or `unlock`, tlk checks the passphrase and
-authenticates the file before it reveals any text. If authentication fails,
-the file stays unchanged.
+Run `tlk COMMAND --help` for usage, such as `tlk passwd --help`.
+If a filename starts with a dash, use `--` before it, as in `tlk status -- -notes.txt`.
 
 | Command | Result |
 | --- | --- |
 | `tlk lock notes.txt` | Replaces the text in `notes.txt` with encrypted data. |
 | `tlk lock --keep-original notes.txt` | Leaves `notes.txt` readable and creates `notes.txt.tlk`. Fails if the copy already exists. |
+| `tlk status notes.txt` | Prints `locked` or `unlocked` based on the header and file size. Requires no passphrase. |
+| `tlk verify notes.txt` | Checks the passphrase and authenticates the entire file. On success, exits silently after the prompt. |
+| `tlk passwd notes.txt` | Checks the current passphrase, then asks for the new one twice. Re-encrypts the same contents in place. |
 | `tlk view notes.txt` | Prints the text to standard output and leaves the encrypted file unchanged. |
 | `tlk edit notes.txt` | Opens a temporary copy in your editor. Saves changes under the same passphrase when the editor exits successfully. |
 | `tlk unlock notes.txt` | Replaces the encrypted file with readable text. |
+
+A damaged file can still appear `locked`. Use `verify` to check its integrity.
+`status` reports an error for a truncated `TLOCK` header or an unsupported
+version. Both `status` and `verify` leave the file unchanged.
+
+tlk exits with `0` on success, `1` if the operation fails, or `2` for incorrect
+usage. Both `status` results count as success.
+
+If authentication fails, tlk leaves the file unchanged. Changing the
+passphrase affects only the selected file. Older copies still use the old
+passphrase.
 
 If you used `--keep-original`, pass the encrypted copy to subsequent commands,
 such as `tlk view notes.txt.tlk`. tlk recognizes locked files by their
 header, so names like `.env` and `secrets` work too.
 Existing `.tlock` files still work. Run `tlk view notes.txt.tlock` without
 renaming or re-encrypting the file.
+
+## Enable shell completions
+
+The installer copies Bash and Zsh completions under `$HOME/.local/share`.
+If you set `PREFIX`, replace `$HOME/.local` with that path.
+
+For Bash, add this line to `~/.bashrc`.
+
+```bash
+source "$HOME/.local/share/bash-completion/completions/tlk"
+```
+
+For Zsh, add the first line to `~/.zshrc` before `compinit` runs.
+If your shell already runs `compinit`, skip the second line.
+
+```zsh
+fpath=("$HOME/.local/share/zsh/site-functions" $fpath)
+autoload -Uz compinit && compinit
+```
+
+Open a new shell and type `tlk sta`, then press Tab to complete `status`.
 
 ## Choose an editor
 

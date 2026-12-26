@@ -19,7 +19,7 @@ jobs:
         run: |
           export PREFIX="$RUNNER_TEMP/tlk install"
           sh install.sh
-          test "$("$PREFIX/bin/tlk" --version)" = "tlk 0.5.0"
+          test "$("$PREFIX/bin/tlk" --version)" = "tlk 1.0.0-rc.1"
           "$PREFIX/bin/tlk" --help
           cmp LICENSE "$PREFIX/share/licenses/tlk/LICENSE"
           cmp completions/tlk.bash "$PREFIX/share/bash-completion/completions/tlk"
@@ -39,3 +39,14 @@ jobs:
           cmp "$RUNNER_TEMP/original" "$PREFIX/bin/tlk"
       - run: make test
       - run: make test-sanitize
+      - name: Check upgrades from published releases
+        run: |
+          for tag in v0.1.0 v0.5.0; do
+            git fetch --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
+            previous="$RUNNER_TEMP/$tag"
+            mkdir "$previous"
+            git archive "$tag" | tar -x -C "$previous"
+            make -C "$previous" tlk
+            test "$("$previous/tlk" --version)" = "tlk ${tag#v}"
+            TLK_PREVIOUS_BINARY="$previous/tlk" python3 tests/upgrade.py
+          done

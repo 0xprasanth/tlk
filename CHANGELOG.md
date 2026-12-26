@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-rc.1 (candidate)
+
+Independent security review is pending. The stable release will follow
+review and resolution of any findings.
+
+- Define [CLI and file compatibility](docs/compatibility.md) for 1.x.
+- Check upgrades and downgrades against v0.1.0 and v0.5.0 in CI.
+- Move the C sources and shared header to `src/`. Run `make` at the
+  repository root as before.
+
 ## [0.5.0](https://github.com/0xprasanth/tlk/releases/tag/v0.5.0) (2026-12-26)
 
 This release includes the 0.2.0 through 0.4.0 milestones. Existing version 1

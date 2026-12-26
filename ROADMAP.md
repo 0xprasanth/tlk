@@ -2,9 +2,9 @@
 
 ## v1.0.0 candidate
 
-- Define which CLI behaviors and file formats stay compatible across 1.x.
-- Verify that earlier releases and the candidate can read each other's files.
-- Complete the [independent security review](SECURITY.md#request-for-independent-review).
+- [x] Document the [1.x compatibility policy](docs/compatibility.md).
+- [x] Test files in both directions with v0.1.0 and v0.5.0.
+- [ ] Complete the [independent security review](SECURITY.md#request-for-independent-review).
   Record its scope, resolve findings and repeat affected tests before the stable release.
 
 ## Released

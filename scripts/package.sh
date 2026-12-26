@@ -27,7 +27,7 @@ esac
 
 version=$(./tlk --version)
 component='(0|[1-9][0-9]*)'
-if [[ ! $version =~ ^tlk\ $component\.$component\.$component$ ]]; then
+if [[ ! $version =~ ^tlk\ $component\.$component\.$component(-rc\.[1-9][0-9]*)?$ ]]; then
     echo "Unexpected version output: $version" >&2
     exit 1
 fi

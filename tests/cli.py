@@ -21,7 +21,7 @@ SECRET = "a test passphrase with spaces 🔐".encode()
 NEW_SECRET = b"shorter secret"
 
 
-class CliTest(unittest.TestCase):
+class TerminalTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -33,7 +33,7 @@ class CliTest(unittest.TestCase):
         self.source.chmod(0o644)
 
     def cli(self, *args, answers=(), success=True, env=None, write_limit=None,
-            diagnostic=None, interrupt_after=None, readonly_stdout=False):
+            diagnostic=None, interrupt_after=None, readonly_stdout=False, binary=BINARY):
         child_env = os.environ.copy()
         child_env.pop("EDITOR", None)
         child_env.pop("VISUAL", None)
@@ -46,7 +46,7 @@ class CliTest(unittest.TestCase):
                     os.dup2(stdout.fileno(), 1)
                     if write_limit is not None:
                         resource.setrlimit(resource.RLIMIT_FSIZE, (write_limit, write_limit))
-                    os.execve(BINARY, [BINARY, *args], child_env)
+                    os.execve(binary, [binary, *args], child_env)
                 finally:
                     os._exit(127)
 
@@ -105,6 +105,8 @@ class CliTest(unittest.TestCase):
                 self.assertEqual(output, b"")
             return output
 
+
+class CliTest(TerminalTest):
     def lock(self, secret=SECRET):
         size = self.source.stat().st_size
         self.cli("lock", self.source, answers=[secret, secret])
@@ -595,7 +597,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.cli("view", "--", "--help.tlk", answers=[SECRET]), self.plaintext)
 
     def test_version(self):
-        self.assertEqual(self.noninteractive("--version").stdout, b"tlk 0.5.0\n")
+        self.assertEqual(self.noninteractive("--version").stdout, b"tlk 1.0.0-rc.1\n")
 
     def test_version_rejects_extra_arguments(self):
         result = self.noninteractive("--version", "extra", code=2)

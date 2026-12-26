@@ -19,9 +19,19 @@ jobs:
         run: |
           export PREFIX="$RUNNER_TEMP/tlk install"
           sh install.sh
-          test "$("$PREFIX/bin/tlk" --version)" = "tlk 0.1.0"
+          test "$("$PREFIX/bin/tlk" --version)" = "tlk 0.2.0"
           "$PREFIX/bin/tlk" --help
           cmp LICENSE "$PREFIX/share/licenses/tlk/LICENSE"
+          cmp completions/tlk.bash "$PREFIX/share/bash-completion/completions/tlk"
+          cmp completions/_tlk "$PREFIX/share/zsh/site-functions/_tlk"
+          source "$PREFIX/share/bash-completion/completions/tlk"
+          COMP_WORDS=(tlk pas)
+          COMP_CWORD=1
+          _tlk
+          test "${COMPREPLY[*]}" = passwd
+          if command -v zsh >/dev/null; then
+            zsh -n "$PREFIX/share/zsh/site-functions/_tlk"
+          fi
           cp "$PREFIX/bin/tlk" "$RUNNER_TEMP/original"
           if CC=false sh install.sh; then
             exit 1

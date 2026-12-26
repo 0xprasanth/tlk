@@ -22,7 +22,8 @@
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
-enum command { LOCK, COPY, VIEW, EDIT, UNLOCK };
+enum command { LOCK, COPY, VIEW, EDIT, UNLOCK, STATUS, VERIFY, PASSWD };
+enum file_state { UNLOCKED, LOCKED, TRUNCATED, UNSUPPORTED };
 static const unsigned char magic[] = {'T','L','O','C','K',1};
 enum { SALT = sizeof magic, NONCE = SALT + 16, HEADER = NONCE + 12,
        TAG = 16, OVERHEAD = HEADER + TAG, PASS_MAX_BYTES = 128, CHUNK = 1 << 20 };
@@ -33,14 +34,44 @@ struct secrets {
 };
 static const uint64_t max_payload = (UINT64_C(1) << 36) - 32;
 
-static const char usage[] =
-    "Usage: tlk lock FILE                  Encrypt in place\n"
-    "       tlk lock --keep-original FILE  Create FILE.tlk and keep FILE\n"
-    "       tlk view FILE                  Print plaintext to stdout\n"
-    "       tlk edit FILE                  Edit and re-encrypt in place\n"
-    "       tlk unlock FILE                Restore plaintext in place\n"
-    "       tlk --version                  Print version\n"
-    "Enter a passphrase of 1 to 128 bytes at the terminal.\n";
+static const struct command_info {
+    enum command cmd;
+    const char *name;
+    const char *description;
+} commands[] = {
+    {LOCK, "lock", "Encrypt in place"},
+    {VIEW, "view", "Print authenticated plaintext to stdout"},
+    {EDIT, "edit", "Edit and re-encrypt in place"},
+    {UNLOCK, "unlock", "Restore plaintext in place"},
+    {STATUS, "status", "Print locked or unlocked based on the header"},
+    {VERIFY, "verify", "Authenticate without printing or changing the file"},
+    {PASSWD, "passwd", "Change the passphrase in place"},
+};
+
+static void usage(FILE *out, const struct command_info *only)
+{
+    if (only) {
+        fprintf(out, "Usage: tlk %s FILE\n%s.\n", only->name, only->description);
+    } else {
+        fputs("Usage: tlk COMMAND FILE\n"
+              "       tlk COMMAND --help\n"
+              "       tlk --help\n"
+              "       tlk --version\n\n", out);
+        for (size_t i = 0; i < sizeof commands / sizeof *commands; i++)
+            fprintf(out, "  %-8s %s\n", commands[i].name, commands[i].description);
+        fputs("\nUse -- before a filename that starts with a dash.\n", out);
+    }
+    if (!only || only->cmd == LOCK)
+        fputs("Use tlk lock --keep-original FILE to create FILE.tlk and keep FILE.\n", out);
+    if (only && only->cmd == STATUS)
+        fputs("No passphrase required. Use tlk verify FILE to check integrity.\n", out);
+    if (only && only->cmd == VERIFY)
+        fputs("Exits silently on success. A wrong passphrase or damaged file returns 1.\n", out);
+    if (only && only->cmd == PASSWD)
+        fputs("Enter the current passphrase, then enter the new passphrase twice.\n", out);
+    if (!only || only->cmd != STATUS)
+        fputs("Enter passphrases of 1 to 128 bytes at the terminal when prompted.\n", out);
+}
 
 volatile sig_atomic_t interrupted;
 
@@ -68,7 +99,7 @@ static bool prompt(int fd, const char *text, char *pass, const sigset_t *mask)
     return true;
 }
 
-static bool get_passphrase(struct secrets *secrets, bool confirm)
+static bool get_passphrase(struct secrets *secrets, const char *label, const char *confirmation)
 {
     int fd = open("/dev/tty", O_RDWR | O_NONBLOCK);
     if (fd < 0 && errno == EPERM && tcgetsid(STDERR_FILENO) == getsid(0) &&
@@ -93,9 +124,9 @@ static bool get_passphrase(struct secrets *secrets, bool confirm)
         return false;
     }
     bool ok = !interrupted && tcsetattr(fd, TCSAFLUSH, &hidden) == 0 &&
-              prompt(fd, "Passphrase: ", secrets->pass, &saved);
-    if (ok && confirm) {
-        ok = prompt(fd, "Confirm passphrase: ", secrets->confirmation, &saved);
+              prompt(fd, label, secrets->pass, &saved);
+    if (ok && confirmation) {
+        ok = prompt(fd, confirmation, secrets->confirmation, &saved);
         if (ok && CRYPTO_memcmp(secrets->pass, secrets->confirmation,
                                 sizeof secrets->confirmation)) {
             fprintf(stderr, "Passphrases do not match.\n");
@@ -158,7 +189,8 @@ static bool transform(struct bytes envelope, struct secrets *secrets, bool lock)
     return ok;
 }
 
-bool load_at(int dir, const char *path, struct bytes *file, struct stat *snapshot)
+static bool read_input(int dir, const char *path, struct bytes *file,
+                       struct stat *snapshot, bool prefix_only)
 {
     int fd = openat(dir, path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
     if (fd < 0) {
@@ -172,15 +204,17 @@ bool load_at(int dir, const char *path, struct bytes *file, struct stat *snapsho
         goto done;
     }
     if (!S_ISREG(st.st_mode) || st.st_nlink != 1) {
-        fprintf(stderr, "Expected a regular file with a single link.\n");
+        fprintf(stderr, "%s: expected a regular file with a single link.\n", path);
         goto done;
     }
     if (st.st_size < 0 || (uintmax_t)st.st_size > max_payload + OVERHEAD ||
         (uintmax_t)st.st_size > SIZE_MAX) {
-        fprintf(stderr, "File too large.\n");
+        fprintf(stderr, "%s: file too large.\n", path);
         goto done;
     }
     size_t len = (size_t)st.st_size;
+    if (prefix_only && len > sizeof magic)
+        len = sizeof magic;
     unsigned char *data = OPENSSL_malloc(len ? len : 1);
     if (!data) {
         fprintf(stderr, "Out of memory.\n");
@@ -194,7 +228,7 @@ bool load_at(int dir, const char *path, struct bytes *file, struct stat *snapsho
         left -= (size_t)n;
     }
     unsigned char extra;
-    ssize_t tail = read(fd, &extra, 1);
+    ssize_t tail = prefix_only ? 0 : read(fd, &extra, 1);
     OPENSSL_cleanse(&extra, 1);
     if (left || tail != 0) {
         fprintf(stderr, "Input changed size or could not be read.\n");
@@ -208,6 +242,22 @@ bool load_at(int dir, const char *path, struct bytes *file, struct stat *snapsho
 done:
     close(fd);
     return ok;
+}
+
+bool load_at(int dir, const char *path, struct bytes *file, struct stat *snapshot)
+{
+    return read_input(dir, path, file, snapshot, false);
+}
+
+static enum file_state classify(struct bytes input, size_t size)
+{
+    if (input.len < sizeof magic - 1 || memcmp(input.data, magic, sizeof magic - 1))
+        return UNLOCKED;
+    if (input.len < sizeof magic)
+        return TRUNCATED;
+    if (memcmp(input.data, magic, sizeof magic))
+        return UNSUPPORTED;
+    return size < OVERHEAD ? TRUNCATED : LOCKED;
 }
 
 bool write_all(int fd, const unsigned char *data, size_t len)
@@ -239,7 +289,7 @@ static bool unchanged(const struct stat *a, const struct stat *b)
            first.tv_nsec == second.tv_nsec;
 }
 
-static bool verify(const char *tmp, struct bytes plain, struct secrets *secrets)
+static bool verify_output(const char *tmp, struct bytes plain, struct secrets *secrets)
 {
     struct bytes check = {0};
     struct stat staged, current;
@@ -328,7 +378,7 @@ static bool publish(const char *path, const struct stat *snapshot,
         ok = false;
     }
 
-    ok = ok && !interrupted && verify(tmp, plain, secrets) && !interrupted;
+    ok = ok && !interrupted && verify_output(tmp, plain, secrets) && !interrupted;
     if (ok && snapshot) {
         ok = replace(tmp, path, snapshot);
     } else if (ok && link(tmp, path)) {
@@ -362,10 +412,18 @@ static bool run(enum command cmd, const char *path, struct bytes input,
     }
 
     if (!transform(input, secrets, false)) {
-        fprintf(stderr, "Wrong passphrase or damaged file.\n");
+        if (!interrupted)
+            fprintf(stderr, "%s: wrong passphrase or damaged file.\n", path);
         return false;
     }
+    if (cmd == VERIFY)
+        return true;
     struct bytes plain = payload(input);
+    if (cmd == PASSWD) {
+        OPENSSL_cleanse(secrets, sizeof *secrets);
+        return get_passphrase(secrets, "New passphrase: ", "Confirm new passphrase: ") &&
+               publish(path, snapshot, plain, secrets);
+    }
     if (cmd == VIEW) {
         if (write_all(STDOUT_FILENO, plain.data, plain.len))
             return true;
@@ -385,29 +443,49 @@ static bool run(enum command cmd, const char *path, struct bytes input,
 
 int main(int argc, char **argv)
 {
-    enum command cmd;
     if (argc == 2 && !strcmp(argv[1], "--help")) {
-        fputs(usage, stdout);
+        usage(stdout, NULL);
         return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        puts("tlk 0.1.0");
+        puts("tlk 0.2.0");
         return 0;
     }
-    if (argc == 4 && !strcmp(argv[1], "lock") && !strcmp(argv[2], "--keep-original"))
-        cmd = COPY;
-    else if (argc == 3 && !strcmp(argv[1], "lock") && strcmp(argv[2], "--keep-original"))
-        cmd = LOCK;
-    else if (argc == 3 && !strcmp(argv[1], "view"))
-        cmd = VIEW;
-    else if (argc == 3 && !strcmp(argv[1], "edit"))
-        cmd = EDIT;
-    else if (argc == 3 && !strcmp(argv[1], "unlock"))
-        cmd = UNLOCK;
-    else {
-        fputs(usage, stderr);
+    const struct command_info *info = NULL;
+    for (size_t i = 0; argc > 1 && i < sizeof commands / sizeof *commands; i++)
+        if (!strcmp(argv[1], commands[i].name))
+            info = &commands[i];
+    if (!info) {
+        if (argc < 2)
+            fputs("Missing command.\n", stderr);
+        else if (!strcmp(argv[1], "--version") || !strcmp(argv[1], "--help"))
+            fprintf(stderr, "%s takes no arguments.\n", argv[1]);
+        else
+            fprintf(stderr, "Unknown command '%s'.\n", argv[1]);
+        usage(stderr, NULL);
         return 2;
     }
+    if (argc == 3 && !strcmp(argv[2], "--help")) {
+        usage(stdout, info);
+        return 0;
+    }
+    enum command cmd = info->cmd;
+    if (cmd == LOCK && argc >= 3 && !strcmp(argv[2], "--keep-original"))
+        cmd = COPY;
+    int arg = cmd == COPY ? 3 : 2;
+    bool literal = arg < argc && !strcmp(argv[arg], "--");
+    if (literal)
+        arg++;
+    bool unknown_option = arg < argc && !literal && argv[arg][0] == '-';
+    if (unknown_option || arg != argc - 1 || !*argv[arg]) {
+        if (unknown_option)
+            fprintf(stderr, "Unknown option '%s'. Use -- before a filename.\n", argv[arg]);
+        else
+            fputs("Expected exactly one file.\n", stderr);
+        usage(stderr, info);
+        return 2;
+    }
+    const char *path = argv[arg];
 
     const int signals[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGTSTP, SIGPIPE, SIGXFSZ};
     struct sigaction action = {.sa_handler = interrupt};
@@ -416,19 +494,27 @@ int main(int argc, char **argv)
         if (sigaction(signals[i], &action, NULL))
             return 1;
 
-    const char *path = argv[argc - 1];
     struct stat snapshot;
     struct bytes input;
-    if (!load_at(AT_FDCWD, path, &input, &snapshot))
+    if (!read_input(AT_FDCWD, path, &input, &snapshot, cmd == STATUS))
         return 1;
 
     bool locking = cmd == LOCK || cmd == COPY;
-    bool marked = input.len >= sizeof magic - 1 && !memcmp(input.data, magic, sizeof magic - 1);
+    enum file_state state = classify(input, (size_t)snapshot.st_size);
     bool ok = false;
-    if (locking && marked) {
-        fprintf(stderr, "Already encrypted or starts with the reserved TLOCK signature.\n");
-    } else if (!locking && (input.len < OVERHEAD || memcmp(input.data, magic, sizeof magic))) {
-        fprintf(stderr, "Invalid or unsupported tlk file.\n");
+    if (state == TRUNCATED) {
+        fprintf(stderr, "%s: truncated TLOCK file.\n", path);
+    } else if (state == UNSUPPORTED) {
+        fprintf(stderr, "%s: unsupported TLOCK version.\n", path);
+    } else if (cmd == STATUS) {
+        const char *result = state == LOCKED ? "locked\n" : "unlocked\n";
+        ok = write_all(STDOUT_FILENO, (const unsigned char *)result, strlen(result));
+        if (!ok && !interrupted)
+            perror("stdout");
+    } else if (locking && state == LOCKED) {
+        fprintf(stderr, "%s: already locked or starts with the reserved TLOCK signature.\n", path);
+    } else if (!locking && state == UNLOCKED) {
+        fprintf(stderr, "%s: expected a locked tlk file.\n", path);
     } else {
         struct secrets *secrets = mmap(NULL, sizeof *secrets, PROT_READ | PROT_WRITE,
                                       MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -437,7 +523,9 @@ int main(int argc, char **argv)
         } else {
             if (mlock(secrets, sizeof *secrets) < 0)
                 perror("Warning: could not lock passphrase and key memory");
-            ok = get_passphrase(secrets, locking) && run(cmd, path, input, &snapshot, secrets);
+            const char *label = cmd == PASSWD ? "Current passphrase: " : "Passphrase: ";
+            ok = get_passphrase(secrets, label, locking ? "Confirm passphrase: " : NULL) &&
+                 run(cmd, path, input, &snapshot, secrets);
             OPENSSL_cleanse(secrets, sizeof *secrets);
             munmap(secrets, sizeof *secrets);
         }

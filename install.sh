@@ -21,7 +21,8 @@ stage=$(mktemp -d "$bin_dir/.tlk-install.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 
-mkdir "$stage/source"
+mkdir -p "$stage/source/completions"
+cp "$source_dir/completions/tlk.bash" "$source_dir/completions/_tlk" "$stage/source/completions"
 cp "$source_dir/Makefile" "$source_dir/tlk.c" "$source_dir/editor.c" \
     "$source_dir/tlk.h" "$source_dir/LICENSE" "$stage/source"
 
@@ -42,9 +43,10 @@ if [ -d "$target" ] || [ -L "$target" ]; then
     exit 1
 fi
 
-license_dir=${prefix%/}/share/licenses/tlk
-install -d "$license_dir"
-install -m 0644 "$stage/share/licenses/tlk/LICENSE" "$license_dir/LICENSE"
+for file in licenses/tlk/LICENSE bash-completion/completions/tlk zsh/site-functions/_tlk; do
+    install -d "${prefix%/}/share/${file%/*}"
+    install -m 0644 "$stage/share/$file" "${prefix%/}/share/$file"
+done
 mv -f "$stage/bin/tlk" "$bin_dir"
 
 printf 'Installed tlk at %s\n' "$target"

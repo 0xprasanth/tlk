@@ -6,6 +6,23 @@
 - [Resume a partial batch](README.md#resume-after-an-interruption) with `--resume`.
 - Process large files in chunks with `lock`, `unlock`, and `view`. The version 1 format stays compatible.
 
+## 0.3.0 (unreleased)
+
+- Build macOS and Linux archives for arm64 and x86_64 on version tags.
+- Verify executables, archives, and SHA-256 checksums with signed GitHub attestations.
+- Install through the repository's Homebrew tap. See the
+  [installation and removal instructions](README.md#install).
+
+## 0.2.0 (unreleased)
+
+- Check a file's header with `tlk status` without entering a passphrase.
+- Authenticate a file with `tlk verify` without printing the contents.
+- Change a file's passphrase in place with `tlk passwd`. The file format
+  stays at version 1.
+- Use `tlk COMMAND --help` for command-specific usage. Errors distinguish
+  truncated files from unsupported file versions.
+- Install Bash and Zsh completions with `sh install.sh` or `make install`.
+
 ## 0.1.0 (2026-12-25)
 
 First public release of tlk for macOS and Linux.

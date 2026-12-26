@@ -1,6 +1,7 @@
 """Drive the installed terminal interface without putting secrets in argv."""
 
 import errno
+import fcntl
 import os
 from pathlib import Path
 import pty
@@ -17,6 +18,7 @@ import unittest
 DEFAULT_BINARY = Path(__file__).resolve().parents[1] / "tlk"
 BINARY = Path(os.environ.get("TLK_TEST_BINARY", DEFAULT_BINARY)).resolve()
 SECRET = "a test passphrase with spaces 🔐".encode()
+NEW_SECRET = b"shorter secret"
 
 
 class CliTest(unittest.TestCase):
@@ -90,6 +92,7 @@ class CliTest(unittest.TestCase):
                     os.waitpid(pid, 0)
 
             self.assertNotIn(SECRET, transcript)
+            self.assertNotIn(NEW_SECRET, transcript)
             self.assertEqual(transcript.lower().count(b"passphrase: "), len(answers),
                              (args, transcript))
             self.assertTrue(os.WIFEXITED(status), (args, status, transcript))
@@ -132,6 +135,8 @@ class CliTest(unittest.TestCase):
             "544c4f434b01916973fd76a1cfc9c2d851d0af1e71690dfdebd54d8211971873"
             "27ec4fa778b6d3b4787b0d1e76763acf378466ea04d8625bbfc1659168694d"
         ))
+        self.assertEqual(self.cli("status", legacy), b"locked\n")
+        self.assertEqual(self.cli("verify", legacy, answers=[SECRET]), b"")
         self.assertEqual(self.cli("view", legacy, answers=[SECRET]), b"Legacy note.\n")
         self.cli("unlock", legacy, answers=[SECRET])
         self.assertEqual(legacy.read_bytes(), b"Legacy note.\n")
@@ -146,7 +151,7 @@ class CliTest(unittest.TestCase):
 
     def test_authentication_failure(self):
         ciphertext = self.lock()
-        for command in ("view", "unlock"):
+        for command in ("view", "unlock", "verify", "passwd"):
             self.cli(command, self.source, answers=[b"wrong password"], success=False)
         self.assertEqual(self.source.read_bytes(), ciphertext)
         for changed in (ciphertext[:-1], ciphertext + b"x",
@@ -156,6 +161,59 @@ class CliTest(unittest.TestCase):
             self.cli("view", self.source, answers=[SECRET], success=False)
         self.cli("unlock", self.source, answers=[SECRET], success=False)
         self.assertEqual(self.source.read_bytes(), changed)
+        self.assertEqual(list(self.root.iterdir()), [self.source])
+
+    def test_status_and_verify_leave_the_file_untouched(self):
+        self.assertEqual(self.noninteractive("status", self.source).stdout, b"unlocked\n")
+        self.assertEqual(self.source.read_bytes(), self.plaintext)
+        ciphertext = self.lock()
+        original = self.source.stat()
+        self.assertEqual(self.noninteractive("status", self.source).stdout, b"locked\n")
+        self.assertEqual(self.cli("verify", self.source, answers=[SECRET]), b"")
+        self.assertEqual(self.source.read_bytes(), ciphertext)
+        self.assertEqual(self.source.stat().st_ino, original.st_ino)
+        self.assertEqual(self.source.stat().st_mtime_ns, original.st_mtime_ns)
+
+        damaged = ciphertext[:-1] + bytes([ciphertext[-1] ^ 1])
+        self.source.write_bytes(damaged)
+        self.assertEqual(self.cli("status", self.source), b"locked\n")
+        for command in ("verify", "passwd"):
+            self.cli(command, self.source, answers=[SECRET], success=False)
+        self.assertEqual(self.source.read_bytes(), damaged)
+
+    def test_invalid_headers_fail_before_prompt(self):
+        for content, reason in ((b"TLOCK", b"truncated"), (b"TLOCK\x01short", b"truncated"),
+                                (b"TLOCK\x02" + bytes(100), b"unsupported")):
+            self.source.write_bytes(content)
+            for command in ("status", "verify", "passwd"):
+                self.cli(command, self.source, success=False, diagnostic=reason)
+            self.assertEqual(self.source.read_bytes(), content)
+        self.source.write_bytes(b"")
+        self.assertEqual(self.cli("status", self.source), b"unlocked\n")
+        for command in ("verify", "passwd"):
+            self.cli(command, self.source, success=False)
+
+    def test_passwd_preserves_contents_and_replaces_passphrase(self):
+        ciphertext = self.lock()
+        self.assertEqual(self.cli("passwd", self.source, answers=[SECRET, NEW_SECRET, NEW_SECRET]), b"")
+        self.assertNotEqual(self.source.read_bytes(), ciphertext)
+        self.assertEqual(stat.S_IMODE(self.source.stat().st_mode), 0o600)
+        self.cli("verify", self.source, answers=[SECRET], success=False)
+        self.assertEqual(self.cli("view", self.source, answers=[NEW_SECRET]), self.plaintext)
+        self.assertEqual(list(self.root.iterdir()), [self.source])
+
+    def test_failed_passwd_preserves_ciphertext(self):
+        ciphertext = self.lock()
+        for answers in ([SECRET, NEW_SECRET, b"mismatch"], [SECRET, b""],
+                        [SECRET, None], [SECRET, NEW_SECRET, None]):
+            self.cli("passwd", self.source, answers=answers, success=False)
+            self.assertEqual(self.source.read_bytes(), ciphertext)
+        answers = [SECRET, NEW_SECRET, NEW_SECRET]
+        self.cli("passwd", self.source, answers=answers, success=False, write_limit=8)
+        with self.source.open("rb") as busy:
+            fcntl.flock(busy, fcntl.LOCK_EX)
+            self.cli("passwd", self.source, answers=answers, success=False, diagnostic=b"busy")
+        self.assertEqual(self.source.read_bytes(), ciphertext)
         self.assertEqual(list(self.root.iterdir()), [self.source])
 
     def test_rejects_reserved_prefix_before_prompt(self):
@@ -188,12 +246,14 @@ class CliTest(unittest.TestCase):
     def test_rejects_links_before_prompt(self):
         link = self.root / "link"
         link.symlink_to(self.source)
-        self.cli("lock", link, success=False)
+        for command in ("lock", "status"):
+            self.cli(command, link, success=False)
         self.assertTrue(link.is_symlink())
         self.assertEqual(self.source.read_bytes(), self.plaintext)
         link.unlink()
         os.link(self.source, link)
-        self.cli("lock", link, success=False)
+        for command in ("lock", "status"):
+            self.cli(command, link, success=False)
         self.assertTrue(link.samefile(self.source))
         self.assertEqual(self.source.read_bytes(), self.plaintext)
         self.assertEqual(set(self.root.iterdir()), {self.source, link})
@@ -412,18 +472,42 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), tampered)
         self.assertEqual(list(self.root.iterdir()), [self.source])
 
-    def test_version(self):
-        result = subprocess.run([BINARY, "--version"], start_new_session=True,
+    def noninteractive(self, *args, code=0):
+        result = subprocess.run([BINARY, *args], start_new_session=True,
                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, b"tlk 0.4.0\n")
-        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.returncode, code, (args, result.stderr))
+        if code == 0:
+            self.assertEqual(result.stderr, b"")
+        else:
+            self.assertEqual(result.stdout, b"")
+            self.assertTrue(result.stderr)
+        return result
+
+    def test_help_and_usage_errors(self):
+        help_text = self.noninteractive("--help").stdout
+        for command in ("lock", "view", "edit", "unlock", "status", "verify", "passwd"):
+            self.assertIn(command.encode(), help_text)
+            self.assertIn(command.encode(), self.noninteractive(command, "--help").stdout)
+            self.noninteractive(command, code=2)
+            if command not in ("lock", "unlock"):
+                self.noninteractive(command, self.source, "extra", code=2)
+            else:
+                self.assertIn(b"--resume", self.noninteractive(command, "--help").stdout)
+        self.noninteractive("unknown", self.source, code=2)
+        self.noninteractive("lock", "--keep-original", code=2)
+        self.noninteractive("verify", "--keep-original", code=2)
+
+    def test_end_of_options(self):
+        self.source.rename(self.root / "--help")
+        self.assertEqual(self.cli("status", "--", "--help"), b"unlocked\n")
+        self.cli("lock", "--keep-original", "--", "--help", answers=[SECRET, SECRET])
+        self.assertEqual(self.cli("view", "--", "--help.tlk", answers=[SECRET]), self.plaintext)
+
+    def test_version(self):
+        self.assertEqual(self.noninteractive("--version").stdout, b"tlk 0.4.0\n")
 
     def test_version_rejects_extra_arguments(self):
-        result = subprocess.run([BINARY, "--version", "extra"], start_new_session=True,
-                                stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertEqual(result.stdout, b"")
+        result = self.noninteractive("--version", "extra", code=2)
         self.assertIn(b"tlk --version", result.stderr)
 
     def test_noninteractive_input_rejected(self):

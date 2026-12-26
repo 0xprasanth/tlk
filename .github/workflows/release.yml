@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  pull_request:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: ${{ !github.event.deleted }}
+    strategy:
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
+      - if: runner.os == 'macOS'
+        run: brew install openssl@3
+      - name: Package and test the extracted binary
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: scripts/package.sh dist "$TAG"
+      - name: Build the source archive and test its Homebrew formula
+        if: matrix.runner == 'macos-15'
+        run: |
+          version=$(./tlk --version)
+          version=${version#tlk }
+          source="tlk-$version.tar.gz"
+          git archive --prefix="tlk-$version/" -o "dist/$source" HEAD
+          sha=$(shasum -a 256 "dist/$source" | cut -d ' ' -f1)
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$version/$source"
+          sed -e "s|^  url .*|  url \"$url\"|" -e "s|^  sha256 .*|  sha256 \"$sha\"|" \
+            Formula/tlk.rb > dist/tlk.rb
+
+          brew tap-new --no-git local/tlk
+          sed "s|$url|file://$PWD/dist/$source|" dist/tlk.rb > "$(brew --repository local/tlk)/Formula/tlk.rb"
+          brew install local/tlk/tlk
+          brew test local/tlk/tlk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tlk-${{ matrix.runner }}
+          path: |
+            dist/*.tar.gz
+            dist/*.rb
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: tlk-*
+          merge-multiple: true
+      - name: Require every target and generate checksums
+        run: |
+          base="tlk-${GITHUB_REF_NAME#v}"
+          archives=("$base"-{linux,macos}-{arm64,x86_64}.tar.gz)
+          sha256sum "${archives[@]}" "$base.tar.gz" tlk.rb > SHA256SUMS
+          mkdir binaries
+          for archive in "${archives[@]}"; do
+            tar -xOzf "$archive" bin/tlk > "binaries/${archive%.tar.gz}"
+          done
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        id: sign
+        with:
+          subject-path: |
+            binaries/*
+            tlk-*.tar.gz
+            tlk.rb
+            SHA256SUMS
+          create-storage-record: false
+      - name: Publish the signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" provenance.jsonl
+          gh attestation verify SHA256SUMS --bundle provenance.jsonl --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "$GITHUB_REF"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes tlk-*.tar.gz tlk.rb SHA256SUMS provenance.jsonl

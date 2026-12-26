@@ -4,7 +4,7 @@ tlk encrypts text files in place on macOS and Linux. It keeps the filename
 and extension, so `notes.txt` stays `notes.txt`. Use `tlk view` to read the
 note or `tlk edit` to change it without unlocking the original.
 
-The CLI is written in C and uses OpenSSL. Before `lock` or `edit` replaces
+The CLI is written in C and uses OpenSSL. Before `lock`, `edit`, or `passwd` replaces
 a file, tlk reads back the encrypted copy, decrypts it, and checks every
 byte against the original text or your saved edits.
 
@@ -14,8 +14,30 @@ byte against the original text or your saved edits.
 
 ## Install
 
+### Homebrew
+
+Once the [formula](Formula/tlk.rb) lands on the default branch, use this
+repository as a tap. The formula currently builds v0.1.0 from source.
+
+```sh
+brew tap 0xprasanth/tlk https://github.com/0xprasanth/tlk.git
+brew install 0xprasanth/tlk/tlk
+tlk --version
+```
+
+### Signed binaries
+
+Starting with v0.3.0, the [release workflow](.github/workflows/release.yml)
+packages macOS and Linux binaries for arm64 and x86_64. See
+[Verify and install a release](RELEASING.md#verify-and-install-a-release)
+for the download, signature, and SHA-256 checks. The first binary release
+is still pending.
+
+### Build from source
+
 You need Git, a C11 compiler, Make, and the OpenSSL development headers.
-If you have those tools, run this command in a directory without a `tlk` folder.
+To install the published v0.1.0 release, run this command in a directory
+without a `tlk` folder.
 
 ```sh
 git clone --depth 1 --branch v0.1.0 https://github.com/0xprasanth/tlk.git && sh tlk/install.sh
@@ -54,6 +76,29 @@ sudo apt-get install git build-essential libssl-dev
 For a custom OpenSSL installation, run `OPENSSL_PREFIX=/path/to/openssl sh install.sh`.
 To build without installing, run `make` and use `./tlk` in the examples below.
 
+## Uninstall
+
+Keep a way to run tlk if you still have locked files. Uninstalling tlk
+leaves those files encrypted.
+
+For Homebrew, run `brew uninstall 0xprasanth/tlk/tlk`. To remove the tap
+too, run `brew untap 0xprasanth/tlk`.
+
+For the installer or a binary archive, remove only the files below.
+If you chose a custom prefix, replace `$HOME/.local` with that path.
+For `make install`, the default prefix is `/usr/local`.
+
+```sh
+prefix="$HOME/.local"
+rm -f "$prefix/bin/tlk" \
+  "$prefix/share/licenses/tlk/LICENSE" \
+  "$prefix/share/licenses/tlk/LICENSE-OpenSSL" \
+  "$prefix/share/bash-completion/completions/tlk" \
+  "$prefix/share/zsh/site-functions/_tlk"
+```
+
+Remove any tlk completion lines you added to your shell configuration.
+
 ## Lock and read a sample note
 
 Run each command in the same terminal. The first command creates a temporary
@@ -81,17 +126,30 @@ tlk unlock "$demo/notes.txt"
 
 ## Commands
 
-When you run `view`, `edit`, or `unlock`, tlk checks the passphrase and
-authenticates the file before it reveals any text. If authentication fails,
-the file stays unchanged.
+Run `tlk COMMAND --help` for usage, such as `tlk passwd --help`.
+If a filename starts with a dash, use `--` before it, as in `tlk status -- -notes.txt`.
 
 | Command | Result |
 | --- | --- |
 | `tlk lock notes.txt` | Replaces the text in `notes.txt` with encrypted data. |
 | `tlk lock --keep-original notes.txt` | Leaves `notes.txt` readable and creates `notes.txt.tlk`. Fails if the copy already exists. |
+| `tlk status notes.txt` | Prints `locked` or `unlocked` based on the header and file size. Requires no passphrase. |
+| `tlk verify notes.txt` | Checks the passphrase and authenticates the entire file. On success, exits silently after the prompt. |
+| `tlk passwd notes.txt` | Checks the current passphrase, then asks for the new one twice. Re-encrypts the same contents in place. |
 | `tlk view notes.txt` | Prints the text to standard output and leaves the encrypted file unchanged. |
 | `tlk edit notes.txt` | Opens a temporary copy in your editor. Saves changes under the same passphrase when the editor exits successfully. |
 | `tlk unlock notes.txt` | Replaces the encrypted file with readable text. |
+
+A damaged file can still appear `locked`. Use `verify` to check its integrity.
+`status` reports an error for a truncated `TLOCK` header or an unsupported
+version. Both `status` and `verify` leave the file unchanged.
+
+tlk exits with `0` on success, `1` if the operation fails, or `2` for incorrect
+usage. Both `status` results count as success.
+
+If authentication fails, tlk leaves the file unchanged. Changing the
+passphrase affects only the selected file. Older copies still use the old
+passphrase.
 
 If you used `--keep-original`, pass the encrypted copy to subsequent commands,
 such as `tlk view notes.txt.tlk`. tlk recognizes locked files by their
@@ -112,8 +170,8 @@ tlk lock --recursive private/
 tlk unlock --recursive private/
 ```
 
-Use `--` before names that start with a dash. Keep `view`, `edit`, and
-`lock --keep-original` to one file each.
+Use `--` before names that start with a dash. Keep `view`, `edit`, `status`,
+`verify`, `passwd`, and `lock --keep-original` to one file each.
 
 Before prompting, tlk checks the paths and file headers. It rejects links,
 special files, and files already in the requested state. It processes files
@@ -141,6 +199,27 @@ tlk rescans the paths on each run. It keeps no journal, so a new file
 can join the batch. A crash can leave a temporary file named `.tlk.`
 followed by six characters. It can contain plaintext. Recursive scans stop
 if they find such a file. Inspect it and move it out of the tree before retrying.
+
+## Enable shell completions
+
+The installer copies Bash and Zsh completions under `$HOME/.local/share`.
+If you set `PREFIX`, replace `$HOME/.local` with that path.
+
+For Bash, add this line to `~/.bashrc`.
+
+```bash
+source "$HOME/.local/share/bash-completion/completions/tlk"
+```
+
+For Zsh, add the first line to `~/.zshrc` before `compinit` runs.
+If your shell already runs `compinit`, skip the second line.
+
+```zsh
+fpath=("$HOME/.local/share/zsh/site-functions" $fpath)
+autoload -Uz compinit && compinit
+```
+
+Open a new shell and type `tlk sta`, then press Tab to complete `status`.
 
 ## Choose an editor
 
@@ -181,7 +260,7 @@ protects and what can remain on disk after an interruption.
   Ownership, timestamps, and extended attributes may change.
 - **Memory.** `lock`, `unlock`, and `view` process file contents in chunks.
   Allow about 128 MiB for key derivation and space for the list of paths.
-  `edit` still holds file contents in memory. The version 1 format limits
+  `edit` and `passwd` still hold file contents in memory. The version 1 format limits
   each plaintext file to 64 GiB minus 32 bytes.
 - **Disk space.** Replacements need space beside the original for the new file.
   `view` and `unlock` also need temporary space for a copy of the ciphertext.

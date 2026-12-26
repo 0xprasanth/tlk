@@ -33,12 +33,12 @@ class CliTest(unittest.TestCase):
         self.source.chmod(0o644)
 
     def cli(self, *args, answers=(), success=True, env=None, write_limit=None,
-            diagnostic=None, interrupt_after=None):
+            diagnostic=None, interrupt_after=None, readonly_stdout=False):
         child_env = os.environ.copy()
         child_env.pop("EDITOR", None)
         child_env.pop("VISUAL", None)
         child_env.update(env or {})
-        with tempfile.TemporaryFile() as stdout:
+        with (open(os.devnull, "rb") if readonly_stdout else tempfile.TemporaryFile()) as stdout:
             pid, terminal = pty.fork()
             if pid == 0:
                 try:
@@ -106,11 +106,13 @@ class CliTest(unittest.TestCase):
             return output
 
     def lock(self, secret=SECRET):
+        size = self.source.stat().st_size
         self.cli("lock", self.source, answers=[secret, secret])
         self.assertEqual(list(self.root.iterdir()), [self.source])
         self.assertEqual(stat.S_IMODE(self.source.stat().st_mode), 0o600)
         ciphertext = self.source.read_bytes()
-        self.assertTrue(ciphertext.startswith(b"TLOCK"))
+        self.assertEqual(ciphertext[:6], b"TLOCK\x01")
+        self.assertEqual(len(ciphertext), size + 50)
         return ciphertext
 
     def test_view_and_restore(self):
@@ -147,7 +149,46 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.cli("view", self.source, answers=[SECRET]), b"")
         self.cli("unlock", self.source, answers=[SECRET])
         self.assertEqual(self.source.read_bytes(), b"")
-        self.assertNotEqual(first, self.lock())
+        second = self.lock()
+        self.assertNotEqual(first[6:22], second[6:22])
+        self.assertNotEqual(first[22:34], second[22:34])
+
+    def test_reads_v1_files_from_node_crypto(self):
+        for plaintext, encoded in (
+            (b"", "544c4f434b01000102030405060708090a0b0c0d0e0f101112131415161718191a1b"
+                  "d8be655dbc54f34d360b3a3064a24eb6"),
+            (bytes.fromhex("0001ff0d0ac3a900"),
+             "544c4f434b01202122232425262728292a2b2c2d2e2f303132333435363738393a3b"
+             "607d21bbf536bc01111c9d9023a477681a37cfde2d73eb04"),
+        ):
+            with self.subTest(plaintext=plaintext):
+                ciphertext = bytes.fromhex(encoded)
+                self.source.write_bytes(ciphertext)
+                self.assertEqual(self.cli("view", self.source, answers=[SECRET]), plaintext)
+                self.assertEqual(self.source.read_bytes(), ciphertext)
+                self.cli("unlock", self.source, answers=[SECRET])
+                self.assertEqual(self.source.read_bytes(), plaintext)
+
+    def test_rejects_malformed_v1_files_before_prompt(self):
+        for content in (b"TLOCK\x01" + bytes(43), b"TLOCK\x02" + bytes(44),
+                        b"OTHER\x01" + bytes(44)):
+            with self.subTest(header=content[:6]):
+                self.source.write_bytes(content)
+                for command in ("view", "unlock", "edit"):
+                    self.cli(command, self.source, success=False)
+                    self.assertEqual(self.source.read_bytes(), content)
+
+    def test_rejects_changed_salt_or_nonce(self):
+        ciphertext = self.lock()
+        for field, offset in (("salt", 6), ("nonce", 22)):
+            with self.subTest(field=field):
+                damaged = bytearray(ciphertext)
+                damaged[offset] ^= 1
+                self.source.write_bytes(damaged)
+                for command in ("view", "unlock"):
+                    self.cli(command, self.source, answers=[SECRET], success=False)
+                    self.assertEqual(self.source.read_bytes(), damaged)
+                self.assertEqual(list(self.root.iterdir()), [self.source])
 
     def test_authentication_failure(self):
         ciphertext = self.lock()
@@ -236,12 +277,41 @@ class CliTest(unittest.TestCase):
         self.assertEqual(set(self.root.iterdir()), {self.source, self.locked})
 
     def test_failed_writes_preserve_the_original(self):
-        self.cli("lock", self.source, answers=[SECRET, SECRET], success=False, write_limit=8)
-        self.assertEqual(self.source.read_bytes(), self.plaintext)
+        record_size = len(self.plaintext) + 50
+        for options in ((), ("--keep-original",)):
+            for limit in (8, record_size - 1):
+                with self.subTest(options=options, limit=limit):
+                    self.cli("lock", *options, self.source, answers=[SECRET, SECRET],
+                             success=False, write_limit=limit)
+                    self.assertEqual(self.source.read_bytes(), self.plaintext)
+                    self.assertEqual(list(self.root.iterdir()), [self.source])
+
+    def test_incomplete_ciphertext_snapshot_releases_no_plaintext(self):
         ciphertext = self.lock()
-        self.cli("unlock", self.source, answers=[SECRET], success=False, write_limit=8)
+        for command in ("view", "unlock"):
+            with self.subTest(command=command):
+                self.cli(command, self.source, answers=[SECRET], success=False,
+                         write_limit=len(ciphertext) - 1)
+                self.assertEqual(self.source.read_bytes(), ciphertext)
+                self.assertEqual(list(self.root.iterdir()), [self.source])
+
+    def test_view_fails_when_stdout_cannot_accept_bytes(self):
+        ciphertext = self.lock()
+        self.cli("view", self.source, answers=[SECRET], success=False,
+                 readonly_stdout=True, diagnostic=b"stdout")
         self.assertEqual(self.source.read_bytes(), ciphertext)
         self.assertEqual(list(self.root.iterdir()), [self.source])
+
+    def test_unlock_busy_file(self):
+        ciphertext = self.lock()
+        with self.source.open("rb") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.cli("unlock", self.source, answers=[SECRET], success=False,
+                     diagnostic=b"File busy or changed")
+            self.assertEqual(self.source.read_bytes(), ciphertext)
+            self.assertEqual(list(self.root.iterdir()), [self.source])
+        self.cli("unlock", self.source, answers=[SECRET])
+        self.assertEqual(self.source.read_bytes(), self.plaintext)
 
     def test_rejects_links_before_prompt(self):
         link = self.root / "link"
@@ -441,6 +511,27 @@ class CliTest(unittest.TestCase):
         self.edit('printf edited > "$1"\nexit 1\n', success=False)
         self.assertEqual(self.source.read_bytes(), ciphertext)
 
+    def test_edit_setup_failures(self):
+        ciphertext = self.lock()
+        editor = self.make_editor('printf launched > editor-launched\n')
+        missing = self.root / "missing"
+        for tmpdir, executable, limit, diagnostic in (
+            (missing, editor, None, b"creating editor directory"),
+            (self.root, editor, 8, b"writing editor file"),
+            (self.root, missing, None, b"cannot launch editor"),
+        ):
+            with self.subTest(failure=diagnostic):
+                self.cli("edit", self.source, answers=[SECRET], success=False,
+                         env={"TMPDIR": str(tmpdir), "EDITOR": str(executable)},
+                         write_limit=limit, diagnostic=diagnostic)
+                self.assertEqual(self.source.read_bytes(), ciphertext)
+                self.assertEqual(set(self.root.iterdir()), {self.source, editor})
+
+    def test_edit_missing_workfile(self):
+        ciphertext = self.lock()
+        self.edit('rm "$1"\n', success=False)
+        self.assertEqual(self.source.read_bytes(), ciphertext)
+
     def test_edit_refuses_to_overwrite_concurrent_change(self):
         self.lock()
         self.edit('printf edited > "$1"\nprintf concurrent > '
@@ -504,7 +595,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.cli("view", "--", "--help.tlk", answers=[SECRET]), self.plaintext)
 
     def test_version(self):
-        self.assertEqual(self.noninteractive("--version").stdout, b"tlk 0.4.0\n")
+        self.assertEqual(self.noninteractive("--version").stdout, b"tlk 0.5.0\n")
 
     def test_version_rejects_extra_arguments(self):
         result = self.noninteractive("--version", "extra", code=2)

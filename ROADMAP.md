@@ -30,7 +30,7 @@ The versions below describe priorities. Scope and release dates can change.
 
 | Version | Goal | Proposed work |
 | --- | --- | --- |
-| v0.5.0 | Test failure scenarios | Document the threat model and file format. Expand compatibility and fault injection tests. Seek an independent security review. |
+| v0.5.0 | Test failure scenarios | The [threat model](docs/threat-model.md), [file format](docs/file-format.md), and expanded [CLI tests](tests/cli.py) are in place. [Independent review](SECURITY.md#request-for-independent-review) remains open. |
 | v1.0.0 | Stabilize the CLI and file format | Publish compatibility guarantees, verify upgrades, and resolve security review findings. |
 
 Use [GitHub issues](https://github.com/0xprasanth/tlk/issues) to suggest a
